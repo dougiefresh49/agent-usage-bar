@@ -1,4 +1,4 @@
-<!-- fleet corefile: AGENTS-base.md @ 4d6434180db4a996ec74c0d6604b1917b914de83
+<!-- fleet corefile: AGENTS-base.md @ 8fc2231ee34c7d47ae1b70d36858ea518094110f
      Copy to a new repo's root as AGENTS.md and fill every [FILL-IN] slot;
      delete slots that don't apply. The shared sections ship as-is,
      except the glossary's repo entries and the gate's standing sign-offs,
@@ -97,15 +97,13 @@ Half the point of this list is that your reports read the way I think.
   not design ("Push back on the spec" below). For anything with a
   status, `docs/decisions.md` (the decision log) outranks chat memory too.
 - **state/\***: issue labels, exactly one per open issue, and the only
-  scheme; nothing layers on `free-rein`/`blocked` (fleet #79).
-  `state/open` = the queue, any agent may start it. `state/working` = a thread is live on it and said so
-  (the claim rule below). `state/blocked` = the body opens with
+  scheme. `state/open` = the queue, any agent may start it.
+  `state/working` = a thread is live on it and said so (the claim rule
+  below). `state/blocked` = the body opens with
   `Blocked by: #N`. `state/plan-review` and `state/needs-feedback` =
   waiting on a review or on me. `state/verify` = code landed, evidence
   still owed. `state/settled` = closed with conclusions written back.
-  When you close an issue, re-label what it unblocked. `gear/*`
-  (`one-off`, `light`, `full`) is the optional ceremony dial; config,
-  not a rule.
+  When you close an issue, re-label what it unblocked.
 - **round**: one spec → build → verify → ship cycle. Reports come per
   round, not per keystroke.
 - **babysit**: watch a PR until it's green: checks, review findings
@@ -133,8 +131,6 @@ Half the point of this list is that your reports read the way I think.
 - **worktree**: where delegates build, one per task, file ownership
   stated up front. Whether the main session may commit straight to `main`
   is each repo's Workflow call.
-- **/clear point**: the end of a shipped round. Say "good `/clear`
-  point" so I can drop the session context.
 - **the audit / the field test**: the counted evidence behind the letter
   rules. Citations like "audit mode #1" and "E2" resolve in the fleet repo
   (github.com/dougiefresh49/fleet): `docs/transcript-audit-2026-08.md`,
