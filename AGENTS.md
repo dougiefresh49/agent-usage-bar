@@ -1,4 +1,4 @@
-<!-- fleet corefile: AGENTS-base.md @ 8fc2231ee34c7d47ae1b70d36858ea518094110f
+<!-- fleet corefile: AGENTS-base.md @ 32a11a69f684cf150988b7e06da376426c1a6749
      Copy to a new repo's root as AGENTS.md and fill every [FILL-IN] slot;
      delete slots that don't apply. The shared sections ship as-is,
      except the glossary's repo entries and the gate's standing sign-offs,
@@ -128,9 +128,9 @@ Half the point of this list is that your reports read the way I think.
   prove this PR. **ship to green**: the same chain, but turn auto-merge
   off first and stop at mergeable. Config, my call on fleet #119: I typed this chain
   in 25 threads.
-- **worktree**: where delegates build, one per task, file ownership
-  stated up front. Whether the main session may commit straight to `main`
-  is each repo's Workflow call.
+- **worktree**: where delegates build, one per task; only a mechanical
+  lane's brief lists the files it owns. Whether the main session may
+  commit straight to `main` is each repo's Workflow call.
 - **the audit / the field test**: the counted evidence behind the letter
   rules. Citations like "audit mode #1" and "E2" resolve in the fleet repo
   (github.com/dougiefresh49/fleet): `docs/transcript-audit-2026-08.md`,
@@ -216,9 +216,8 @@ Studio, an image generator), hand back the whole prompt in one code
 block, never a list of edits to it (config, 3 threads in the steer audit).
 Write every report, PR body, and issue through the `unslop` skill, as
 the last step before it leaves you (`file-pr` names the moment before
-`gh pr create`, `orchestrate-backlog` before the wave report); a
-document an agent will read (a skill, a corefile, a delegate brief) goes
-through `writing-for-agents` instead.
+`gh pr create`); a document an agent will read (a skill, a corefile, a
+delegate brief) goes through `writing-for-agents` instead.
 
 BAD (opus-5, 2026-08-09, I asked whether a spare wifi node was worth
 keeping):
