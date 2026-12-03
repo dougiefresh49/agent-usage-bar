@@ -1,4 +1,4 @@
-<!-- fleet corefile: CLAUDE-base.md @ 8fc2231ee34c7d47ae1b70d36858ea518094110f
+<!-- fleet corefile: CLAUDE-base.md @ 32a11a69f684cf150988b7e06da376426c1a6749
      Copy to a new repo's root as CLAUDE.md next to the instantiated
      AGENTS.md. This layer is main-session/orchestrator concerns only.
      Everything shared lives in AGENTS.md so delegated prompts can shrink
@@ -48,8 +48,8 @@ behind it is fleet `docs/decisions.md` row 9.
 - Delegate prompt shape (the field-test exemplar `delegate-spec-task-67.md`,
   zero merge conflicts across 36 PRs): read AGENTS.md → issue #N is the spec → existing
   machinery to reuse → decisions already made → **Files you own / Do NOT
-  touch** → gates → commit-but-don't-push. Ownership is decided at spec
-  time, not merge time.
+  touch** (mechanical lanes only; any other builder gets the issues in
+  progress beside it and nothing off limits) → gates → commit-but-don't-push.
 - Check CLI availability before delegating (`command -v agent`,
   `command -v codex`); fall back to a Claude subagent if missing, with
   the same worktree isolation when it writes code.
