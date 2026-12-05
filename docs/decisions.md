@@ -8,6 +8,7 @@ as prose or were dropped, not backfilled.
 
 | # | date | decision | status |
 |---|------|----------|--------|
+| 35 | 2026-12-05 | Standing yes to admin-merge (`gh pr merge --squash --admin`) any PR here whose files are only AGENTS.md, CLAUDE.md and the spine-lint/spine-claim copies, once `sync-corefiles.sh --check` exits 0 on its head, because the main ruleset's `build` check never runs on those paths; Doug's O100 A after #101 needed that merge, recorded under AGENTS.md Standing sign-offs (https://github.com/dougiefresh49/agent-usage-bar/issues/102) | accepted |
 | 34 | 2026-09-10 | The phone displays the Mac's credential-free usage snapshot pulled over the tailnet and holds no provider credentials; the Mac fetches, the phone shows, redemption from the phone is a request to the Mac; tailnet only, no relay; replaces the phone-fetches-itself half of row 2 and the token-sync direction of row 33 (https://github.com/dougiefresh49/agent-usage-bar/issues/86) | accepted |
 | 33 | 2026-09-10 | The phone stops signing in to Claude itself and consumes the Mac's Claude access token read-only over sync, re-sent on rotation; the Mac reads the Claude Code login the same read-only way (#84, #85); raised by Doug after repeated phone logouts (#83 is the logout bug) | superseded by 34 |
 | 32 | 2026-09-10 | Mac credential precedence flips to CLI login, then pasted token, then env var, matching the phone; raised by Doug on seeing v1.17.0 still on his old pasted tokens (https://github.com/dougiefresh49/agent-usage-bar/issues/82) | open |

@@ -411,7 +411,14 @@ GOOD:
 > want? Not touching the project settings myself.
 
 Standing sign-offs (config; each names the mutation and its limit):
-none yet.
+
+- `gh pr merge <N> --squash --admin` on a PR whose files are only
+  `AGENTS.md`, `CLAUDE.md`, and the `spine-lint.ts` / `spine-claim.ts`
+  copies, once fleet's `sync-corefiles.sh --check` exits 0 on the PR
+  head. Any other file in the diff, or a non-zero `--check`, puts the
+  merge back under this gate. The reason: the main ruleset's `build`
+  check never runs on those paths, so a normal merge stays blocked.
+  Doug's O100 A, 2026-12-05 (`docs/decisions.md` row 35).
 
 ## Keep going once a run is approved
 
