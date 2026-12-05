@@ -1,4 +1,4 @@
-<!-- fleet corefile: CLAUDE-base.md @ 32a11a69f684cf150988b7e06da376426c1a6749
+<!-- fleet corefile: CLAUDE-base.md @ 31dce2ca2c9fb4d1a5efe65c0cb86853a783e91c
      Copy to a new repo's root as CLAUDE.md next to the instantiated
      AGENTS.md. This layer is main-session/orchestrator concerns only.
      Everything shared lives in AGENTS.md so delegated prompts can shrink
@@ -29,10 +29,15 @@ because every background-task notification re-reads the whole
 conversation. This section is spend policy (config); the measurement
 behind it is fleet `docs/decisions.md` row 9.
 
-- During big multi-stage rounds, the main session writes specs, reviews
-  targeted diffs, and merges; builds beyond small surgical edits go to
-  delegates picked from the default roster. Ordinary small tasks: author
-  freely.
+- During big multi-stage rounds, builds beyond small surgical edits go
+  to delegates picked from the default roster. Ordinary small tasks:
+  author freely.
+- A main session running a round by hand writes the specs, reviews
+  targeted diffs, and merges. Under the `autopilot` skill, the autopilot
+  launches a lead per issue and never builds, reviews or merges; each
+  lead takes that work for its own issue and PR, up to the finish its
+  launch message names. The autopilot's side lives in the `autopilot`
+  skill, a lead's in its launch message and `delegate-issue`.
 - In any session, a read that would pull 2,000-line files into the main
   context goes to a delegate that returns the 20 lines that matter.
 - Batch verification into ONE delegated round with the complete
