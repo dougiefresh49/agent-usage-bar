@@ -1,4 +1,4 @@
-<!-- fleet corefile: AGENTS-base.md @ 31dce2ca2c9fb4d1a5efe65c0cb86853a783e91c
+<!-- fleet corefile: AGENTS-base.md @ 439fa156882c5237c9643e0fdba0c82fc9527a0f
      Copy to a new repo's root as AGENTS.md and fill every [FILL-IN] slot;
      delete slots that don't apply. The shared sections ship as-is,
      except the glossary's repo entries and the gate's standing sign-offs,
@@ -70,7 +70,7 @@ just a giant dump" (the `html-status` skill covers that specific case;
 this section is the general one).
 
 - The page is the whole deliverable: one self-contained HTML file under
-  512 KB, written like a spec (headings, tables, anchors) under the
+  4 MiB (the postplan server's limit), written like a spec (headings, tables, anchors) under the
   postplan skill's document rules. Keep one file path across iterations
   so the URL stays stable. The chat reply is a few lines: the verdict,
   the link, and anything that needs my eyes.
@@ -109,8 +109,9 @@ Half the point of this list is that your reports read the way I think.
 - **babysit**: watch a PR until it's green: checks, review findings
   answered or fixed, nothing left red. Quiet when nothing is new.
 - **evidence**: an artifact that would look different if the claim were
-  false: a failing-then-passing test, a log line, a screenshot, a curl
-  response. Your own description of your work is not evidence.
+  false: a failing-then-passing test (throwaway by default; `file-pr`
+  says when one stays), a log line, a screenshot, a curl response. Your
+  own description of your work is not evidence.
   Confidence ladder (`blast-radius` skill): said so, pointed at the line,
   walked the failure, ran it, reproduced in the app. Below step 4 is
   reported as unproven, never verified.
