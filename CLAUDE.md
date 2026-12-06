@@ -1,4 +1,4 @@
-<!-- fleet corefile: CLAUDE-base.md @ 31dce2ca2c9fb4d1a5efe65c0cb86853a783e91c
+<!-- fleet corefile: CLAUDE-base.md @ 439fa156882c5237c9643e0fdba0c82fc9527a0f
      Copy to a new repo's root as CLAUDE.md next to the instantiated
      AGENTS.md. This layer is main-session/orchestrator concerns only.
      Everything shared lives in AGENTS.md so delegated prompts can shrink
@@ -54,7 +54,7 @@ behind it is fleet `docs/decisions.md` row 9.
   zero merge conflicts across 36 PRs): read AGENTS.md → issue #N is the spec → existing
   machinery to reuse → decisions already made → **Files you own / Do NOT
   touch** (mechanical lanes only; any other builder gets the issues in
-  progress beside it and nothing off limits) → gates → commit-but-don't-push.
+  progress beside it and nothing off limits) → what it needs to verify its own work (config: Theo, https://youtu.be/DkNUoPbqdQ4 06:04-07:03) → gates → commit-but-don't-push.
 - Check CLI availability before delegating (`command -v agent`,
   `command -v codex`); fall back to a Claude subagent if missing, with
   the same worktree isolation when it writes code.
