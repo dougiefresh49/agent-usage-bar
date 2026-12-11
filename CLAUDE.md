@@ -1,4 +1,4 @@
-<!-- fleet corefile: CLAUDE-base.md @ 439fa156882c5237c9643e0fdba0c82fc9527a0f
+<!-- fleet corefile: CLAUDE-base.md @ a1a594a3453dc69f7643570bfbe9d6bd34342244
      Copy to a new repo's root as CLAUDE.md next to the instantiated
      AGENTS.md. This layer is main-session/orchestrator concerns only.
      Everything shared lives in AGENTS.md so delegated prompts can shrink
@@ -60,10 +60,10 @@ behind it is fleet `docs/decisions.md` row 9.
   the same worktree isolation when it writes code.
 - opus-5.5: the Agent tool with `model: 'opus'` and
   `isolation: 'worktree'`.
-- composer/grok: `agent --worktree -p --force "prompt"`; non-`-fast`
-  variants only. codex: `codex exec` / `codex review`. The local codex
-  config pins the default model (tier slugs drift; check it), pass
-  `-c model_reasoning_effort="high"` for deep work; background long runs.
+- composer/grok: launch through the `cursor-agent` skill, which owns
+  the command line; never a bare `agent`. codex: the `codex-review`
+  skill for review, `codex-computer-use` for computer use. The skills
+  are the one home for CLI flags, so a CLI change touches only them.
 - **Two-deadline rule on any external wait** (field-test E3): arm an ack
   timeout and a completion timeout the moment the wait starts; silence is
   not success. Numbers, fallback, and BAD/GOOD live in the `babysit-pr`
