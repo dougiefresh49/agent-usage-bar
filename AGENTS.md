@@ -1,4 +1,4 @@
-<!-- fleet corefile: AGENTS-base.md @ a1a594a3453dc69f7643570bfbe9d6bd34342244
+<!-- fleet corefile: AGENTS-base.md @ 69bc984f7df432089432ef0508c6e30f68809d9e
      Copy to a new repo's root as AGENTS.md and fill every [FILL-IN] slot;
      delete slots that don't apply. The shared sections ship as-is,
      except the glossary's repo entries and the gate's standing sign-offs,
