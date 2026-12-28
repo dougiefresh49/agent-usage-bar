@@ -1,4 +1,4 @@
-<!-- fleet corefile: AGENTS-base.md @ 69bc984f7df432089432ef0508c6e30f68809d9e
+<!-- fleet corefile: AGENTS-base.md @ db3c9b06242581a8c545066157d1428738fe246c
      Copy to a new repo's root as AGENTS.md and fill every [FILL-IN] slot;
      delete slots that don't apply. The shared sections ship as-is,
      except the glossary's repo entries and the gate's standing sign-offs,
@@ -395,7 +395,10 @@ checked, nobody asked). Mutating anything shared or live that exists
 outside this repo needs my sign-off first. That covers hosting and deploy
 settings, DNS, auth config, billing, data in shared stores, and git in
 any other checkout (write the file, report the diff; the commit there is
-mine). Sign-off
+mine). One git command there needs no sign-off: `git pull --ff-only` on
+the default branch of a checkout with no uncommitted changes to tracked
+files, because it can't lose or merge anything (fleet
+`docs/decisions.md` row 102). If it refuses, stop and ask. Sign-off
 means an explicit yes from me in this conversation, linked in the task,
 or listed under standing sign-offs below, naming the mutation. No sign-off = read-only investigation plus options
 in your report. Your own scratch space (temp dirs, your worktree) is not

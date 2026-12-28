@@ -1,4 +1,4 @@
-<!-- fleet corefile: CLAUDE-base.md @ 69bc984f7df432089432ef0508c6e30f68809d9e
+<!-- fleet corefile: CLAUDE-base.md @ db3c9b06242581a8c545066157d1428738fe246c
      Copy to a new repo's root as CLAUDE.md next to the instantiated
      AGENTS.md. This layer is main-session/orchestrator concerns only.
      Everything shared lives in AGENTS.md so delegated prompts can shrink
@@ -58,9 +58,9 @@ behind it is fleet `docs/decisions.md` row 9.
 - Check CLI availability before delegating (`command -v agent`,
   `command -v codex`, `command -v agy`); fall back to a Claude subagent if missing, with
   the same worktree isolation when it writes code.
-- opus-5.5: the Agent tool with `model: 'opus'` and
+- opus-5.6: the Agent tool with `model: 'opus'` and
   `isolation: 'worktree'`.
-- composer/grok: launch through the `cursor-agent` skill, which owns
+- grok: launch through the `cursor-agent` skill, which owns
   the command line; never a bare `agent`. codex: the `codex-review`
   skill for review, `codex-computer-use` for computer use. The skills
   are the one home for CLI flags, so a CLI change touches only them.
@@ -77,7 +77,7 @@ behind it is fleet `docs/decisions.md` row 9.
   against tight specs; verifiers under-verify unless forced to produce
   artifacts. Keep the verifier separate from the builder for anything
   user-visible.
-- A fact outside the working tree (docs, a vendor API, pricing) goes to the `scout` agent, which has no shell or grep. Recon inside a codebase or corpus goes to an opus-5.5 subagent when the read is big enough to keep out of your context. One independent review goes to the `reviewer` agent (scout and reviewer both live in fleet `agents/`, installed machine-level), and a multi-model panel goes to the `interrogate` skill.
+- A fact outside the working tree (docs, a vendor API, pricing) goes to the `scout` agent, which has no shell or grep. Recon inside a codebase or corpus goes to an opus-5.6 subagent when the read is big enough to keep out of your context. One independent review outside a PR's review lane goes to the `reviewer` agent (scout and reviewer both live in fleet `agents/`, installed machine-level); a PR's own review follows the roster's review lanes. A multi-model panel goes to the `interrogate` skill.
 
 ## Repo-specific orchestration
 
