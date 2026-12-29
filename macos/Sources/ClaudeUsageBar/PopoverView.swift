@@ -843,17 +843,25 @@ private struct DetailMetricCapsuleCell: View {
         }
     }
 
+    private func headline(_ label: String, now: Date) -> some View {
+        HStack(spacing: 4) {
+            Text(label)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if let metric {
+                PaceGlyph(metric: metric, now: now)
+            }
+            Text(metric?.headlineText(mode: fillMode) ?? metric?.valueText ?? "—")
+                .monospacedDigit()
+        }
+    }
+
     private func cellContent(now: Date) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 4) {
-                Text(metric?.label(mode: fillMode) ?? "Unavailable")
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if let metric {
-                    PaceGlyph(metric: metric, now: now)
-                }
-                Text(metric?.headlineText(mode: fillMode) ?? metric?.valueText ?? "—")
-                    .monospacedDigit()
+            // Half a capsule can't hold "Gemini (5 hour)", and cutting it off hides which window it is.
+            ViewThatFits(in: .horizontal) {
+                headline(metric?.label(mode: fillMode) ?? "Unavailable", now: now)
+                headline(metric?.shortLabel(mode: fillMode) ?? "Unavailable", now: now)
             }
             .usageFont(.legend)
 

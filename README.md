@@ -13,7 +13,7 @@ The Orbit Meter app icon mirrors the paired usage windows shown in the popover.
 <p align="center">
   <img src="macos/Resources/usage-demo--claude.png" width="32%" align="top" alt="Claude usage demo">
   <img src="macos/Resources/usage-demo--codex.png" width="32%" align="top" alt="OpenAI Codex usage demo">
-  <img src="macos/Resources/usage-demo--cursor.png" width="32%" align="top" alt="Cursor usage demo">
+  <img src="macos/Resources/usage-demo--antigravity.png" width="32%" align="top" alt="Antigravity usage demo">
 </p>
 
 ## MacOS Widgets
