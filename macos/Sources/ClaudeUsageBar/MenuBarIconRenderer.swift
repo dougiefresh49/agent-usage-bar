@@ -63,7 +63,8 @@ private func renderBarsIcon(
                 alignment: .right
             )
 
-            guard isConfigured, let metric else {
+            // A missing percent is dashed, so it can't pass for an empty bar at 0%.
+            guard isConfigured, let metric, metric.kind != .percentage(nil) else {
                 drawDashedBar(
                     x: barX,
                     y: rowY,
@@ -163,7 +164,7 @@ private func drawSplitCapsule(
             width: cellWidth,
             height: height
         )
-        guard isConfigured, let metric else {
+        guard isConfigured, let metric, metric.kind != .percentage(nil) else {
             drawCellPlaceholder(in: cellRect)
             continue
         }

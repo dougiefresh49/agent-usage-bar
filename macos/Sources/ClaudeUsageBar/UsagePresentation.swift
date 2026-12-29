@@ -146,6 +146,16 @@ enum UsagePresentationDefaults {
     static let detailStyle = DetailVisualizationStyle.bars
     static let textSize = UsageTextSize.comfortable
     static let fillMode = UsageFillMode.drain
+
+    /// Drops a saved provider this version no longer has (Cursor) and the metrics chosen for it,
+    /// so settings sync can't pass the retired choice to a phone.
+    static func removeRetiredProvider(from defaults: UserDefaults = .standard) {
+        guard let saved = defaults.string(forKey: menuBarProviderKey),
+              UsageProvider(rawValue: saved) == nil else { return }
+        for key in [menuBarProviderKey, menuBarPrimaryMetricKey, menuBarSecondaryMetricKey] {
+            defaults.removeObject(forKey: key)
+        }
+    }
 }
 
 enum UsageMetricKind: Equatable {

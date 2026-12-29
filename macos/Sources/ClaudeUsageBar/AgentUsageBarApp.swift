@@ -23,6 +23,10 @@ struct AgentUsageBarApp: App {
     @AppStorage(UsagePresentationDefaults.detailStyleKey)
     private var detailStyleRaw = UsagePresentationDefaults.detailStyle.rawValue
 
+    init() {
+        UsagePresentationDefaults.removeRetiredProvider()
+    }
+
     var body: some Scene {
         MenuBarExtra {
             PopoverView(

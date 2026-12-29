@@ -95,6 +95,12 @@ enum T3CodeUsage: Equatable {
         }
 
         let limits = file.usageLimits
+        if limits?.needsUsageAccess == true {
+            return .unknown("Unknown: T3 Code hasn't been allowed to read \(name) usage.")
+        }
+        if limits?.unavailable == true {
+            return .unknown("Unknown: T3 Code can't read \(name) usage with its current sign-in.")
+        }
         let windows = source.windows.compactMap { info -> T3CodeWindow? in
             guard let saved = limits?.windows?.first(where: { $0.id == info.sourceID }),
                   let usedPercent = saved.usedPercent else { return nil }
@@ -107,12 +113,6 @@ enum T3CodeUsage: Equatable {
         }
         if let checkedAt = limits?.checkedAt, !windows.isEmpty {
             return .known(checkedAt: checkedAt, windows: windows)
-        }
-        if limits?.needsUsageAccess == true {
-            return .unknown("Unknown: T3 Code hasn't been allowed to read \(name) usage.")
-        }
-        if limits?.unavailable == true {
-            return .unknown("Unknown: T3 Code can't read \(name) usage with its current sign-in.")
         }
         return .unknown("Unknown: T3 Code reports no usage for \(name).")
     }

@@ -236,6 +236,12 @@ final class ConnectedServiceCredentialsTests: XCTestCase {
         let text = try String(contentsOf: store.credentialsFileURL, encoding: .utf8)
         XCTAssertFalse(text.contains("old-secret"))
         XCTAssertEqual(store.load().elevenLabsAPIKey, "keep")
+
+        // A file it can't decode stays as it is rather than losing every login.
+        let odd = Data(#"{"cursorSessionToken":"old","openAISessionToken":"keep","elevenLabsAPIKey":5}"#.utf8)
+        try odd.write(to: store.credentialsFileURL)
+        store.removeRetiredCredentials()
+        XCTAssertEqual(try Data(contentsOf: store.credentialsFileURL), odd)
     }
 }
 

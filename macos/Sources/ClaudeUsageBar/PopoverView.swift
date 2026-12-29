@@ -139,10 +139,13 @@ struct PopoverView: View {
             // are all >= 5 minutes, so this also sits above the app's 2-minute refresh
             // throttle (RefreshRequestListener).
             Task {
-                await service.refreshIfStale(olderThan: service.effectivePollingInterval)
-                await connectedService.refreshIfStale(
+                async let claude: Void = service.refreshIfStale(
+                    olderThan: service.effectivePollingInterval
+                )
+                async let connected: Void = connectedService.refreshIfStale(
                     olderThan: connectedService.effectivePollingInterval
                 )
+                _ = await (claude, connected)
             }
         }
         .onChange(of: connectedService.isElevenLabsConfigured) { _, isConfigured in

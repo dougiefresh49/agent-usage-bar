@@ -66,7 +66,7 @@ private class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
 
 /// Finds the T3 Code windows that crossed their threshold since the last read.
 struct T3CodeAlerts {
-    var previous: [String: Double] = [:]
+    var previous: [String: (percent: Double, resetsAt: Date?)] = [:]
 
     /// A window that has reset forgets its last percent, so the new window can alert again.
     mutating func crossed(
@@ -77,9 +77,12 @@ struct T3CodeAlerts {
     ) -> [ThresholdAlert] {
         windows.compactMap { window in
             let id = source.metricID(window.info)
-            let last = previous[id] ?? 0
+            // The Mac can sleep through a reset, so the last read may be from an ended window.
+            let last = previous[id].flatMap { read in
+                read.resetsAt.map { $0 <= now } == true ? nil : read.percent
+            } ?? 0
             let current = window.currentPercent(now: now)
-            previous[id] = current
+            previous[id] = current.map { ($0, window.resetsAt) }
             guard let current else { return nil }
             return crossedPercentageThreshold(
                 threshold: thresholds[id] ?? 0,

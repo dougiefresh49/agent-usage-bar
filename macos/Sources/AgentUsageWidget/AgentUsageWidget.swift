@@ -371,12 +371,16 @@ private struct UsageWidgetTimelineProvider: TimelineProvider {
     ) {
         let now = Date()
         let snapshot = loadSnapshot() ?? .empty
-        // Later entries move the age on and drop a window that resets before the next reload.
+        let reload = now.addingTimeInterval(15 * 60)
+        // Later entries move the age on and drop a window the moment it resets.
+        let resets = WidgetProvider.allCases.filter(\.comesFromT3Code)
+            .flatMap { snapshot.data(for: $0, at: now)?.metrics ?? [] }
+            .compactMap(\.resetsAt)
+            .filter { $0 > now && $0 < reload }
+        let dates = Set([0, 5, 10].map { now.addingTimeInterval($0 * 60) } + resets)
         completion(Timeline(
-            entries: [0, 5, 10].map { minutes in
-                UsageWidgetEntry(date: now.addingTimeInterval(minutes * 60), snapshot: snapshot)
-            },
-            policy: .after(now.addingTimeInterval(15 * 60))
+            entries: dates.sorted().map { UsageWidgetEntry(date: $0, snapshot: snapshot) },
+            policy: .after(reload)
         ))
     }
 

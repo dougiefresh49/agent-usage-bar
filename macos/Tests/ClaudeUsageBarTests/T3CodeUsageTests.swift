@@ -98,6 +98,8 @@ final class T3CodeUsageTests: XCTestCase {
             "empty windows": "{\"usageLimits\": {\(checked), \"windows\": []}}",
             "needs access": "{\"usageLimits\": {\(checked), \"windows\": [], \"needsUsageAccess\": true}}",
             "unavailable": "{\"usageLimits\": {\(checked), \"windows\": [], \"unavailable\": {\"reason\": \"x\"}}}",
+            "needs access, old numbers": "{\"usageLimits\": {\(checked), \"windows\": [{\"id\": \"totalPercentUsed\", \"usedPercent\": 5}], \"needsUsageAccess\": true}}",
+            "unavailable, old numbers": "{\"usageLimits\": {\(checked), \"windows\": [{\"id\": \"totalPercentUsed\", \"usedPercent\": 5}], \"unavailable\": {\"reason\": \"x\"}}}",
             "only other windows": "{\"usageLimits\": {\(checked), \"windows\": [{\"id\": \"autoPercentUsed\", \"usedPercent\": 5}]}}",
             "no percent": "{\"usageLimits\": {\(checked), \"windows\": [{\"id\": \"totalPercentUsed\"}]}}",
             "no checkedAt": #"{"usageLimits": {"windows": [{"id": "totalPercentUsed", "usedPercent": 5}]}}"#,
@@ -199,6 +201,23 @@ final class T3CodeUsageTests: XCTestCase {
         let later = now.addingTimeInterval(7_200)
         XCTAssertEqual(alerts.crossed(.grok, windows: window(88, resetsAt: first), thresholds: thresholds, now: later), [])
         XCTAssertEqual(alerts.crossed(.grok, windows: window(90, resetsAt: second), thresholds: thresholds, now: later).count, 1)
+
+        // The same when the Mac slept through the reset and never read the ended window.
+        var slept = T3CodeAlerts()
+        XCTAssertEqual(slept.crossed(.grok, windows: window(85, resetsAt: first), thresholds: thresholds, now: now).count, 1)
+        XCTAssertEqual(slept.crossed(.grok, windows: window(90, resetsAt: second), thresholds: thresholds, now: later).count, 1)
+    }
+
+    func testRetiredProviderChoiceIsDroppedWithItsMetrics() {
+        defaults.set("cursor", forKey: UsagePresentationDefaults.menuBarProviderKey)
+        defaults.set("cursor.api", forKey: UsagePresentationDefaults.menuBarPrimaryMetricKey)
+        UsagePresentationDefaults.removeRetiredProvider(from: defaults)
+        XCTAssertNil(defaults.string(forKey: UsagePresentationDefaults.menuBarProviderKey))
+        XCTAssertNil(defaults.string(forKey: UsagePresentationDefaults.menuBarPrimaryMetricKey))
+
+        defaults.set("grok", forKey: UsagePresentationDefaults.menuBarProviderKey)
+        UsagePresentationDefaults.removeRetiredProvider(from: defaults)
+        XCTAssertEqual(defaults.string(forKey: UsagePresentationDefaults.menuBarProviderKey), "grok")
     }
 
     func testAgeLine() {

@@ -51,8 +51,11 @@ struct ConnectedServiceCredentialsStore {
     func removeRetiredCredentials() {
         guard let data = try? Data(contentsOf: credentialsFileURL),
               let stored = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              stored["cursorSessionToken"] != nil else { return }
-        try? save(load())
+              stored["cursorSessionToken"] != nil,
+              // `load()` reads a file it can't decode as empty, and saving that deletes every login.
+              let credentials = try? JSONDecoder().decode(ConnectedServiceCredentials.self, from: data)
+        else { return }
+        try? save(credentials)
     }
 
     func delete() {
