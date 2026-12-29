@@ -94,6 +94,12 @@ private struct WidgetUsageMetric: Codable, Identifiable, Equatable {
         return count.formatted(.number.notation(.compactName))
     }
 
+    /// A state in words, such as "Needs Admin key", as a line of its own. Nil for a number.
+    var stateLine: String? {
+        guard let valueText, !valueText.contains(where: \.isNumber) else { return nil }
+        return "\(compactLabel): \(valueText.prefix(1).lowercased())\(valueText.dropFirst())"
+    }
+
     var compactLabel: String {
         shortLabel ?? label
     }
@@ -1133,31 +1139,38 @@ private struct OverviewMetricRows: View {
     var body: some View {
         VStack(spacing: 3) {
             ForEach(metrics.prefix(2)) { metric in
-                VStack(spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text(metric.compactLabel)
-                            .font(.system(size: 8, weight: .medium))
-                            .foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
-                        Text(metric.compactValue)
-                            .font(.system(size: 10, weight: .semibold))
-                            .monospacedDigit()
-                            .minimumScaleFactor(0.75)
-                    }
-                    .lineLimit(1)
+                if let stateLine = metric.stateLine {
+                    Text(stateLine)
+                        .font(.system(size: 8, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    VStack(spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 2) {
+                            Text(metric.compactLabel)
+                                .font(.system(size: 8, weight: .medium))
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                            Text(metric.compactValue)
+                                .font(.system(size: 10, weight: .semibold))
+                                .monospacedDigit()
+                        }
+                        .lineLimit(1)
 
-                    if let progress = metric.progress {
-                        GeometryReader { proxy in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(.primary.opacity(0.18))
-                                if progress > 0 {
-                                    Capsule()
-                                        .fill(usageColor(progress))
-                                        .frame(width: max(3, proxy.size.width * progress))
+                        if let progress = metric.progress {
+                            GeometryReader { proxy in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(.primary.opacity(0.18))
+                                    if progress > 0 {
+                                        Capsule()
+                                            .fill(usageColor(progress))
+                                            .frame(width: max(3, proxy.size.width * progress))
+                                    }
                                 }
                             }
+                            .frame(height: 3)
                         }
-                        .frame(height: 3)
                     }
                 }
             }

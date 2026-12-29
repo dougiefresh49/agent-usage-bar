@@ -19,6 +19,9 @@ func renderMenuBarIcon(
     style: MenuBarVisualizationStyle,
     isConfigured: Bool
 ) -> NSImage {
+    // There's no room to say what a metric needs, and an empty box would look broken.
+    let shown = metrics.filter { $0.stateLine == nil }
+    let metrics = shown.isEmpty ? metrics : shown
     switch style {
     case .bars:
         return renderBarsIcon(

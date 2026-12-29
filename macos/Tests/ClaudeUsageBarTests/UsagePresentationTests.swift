@@ -45,7 +45,8 @@ final class UsagePresentationTests: XCTestCase {
         let needsKey = UsagePresentationMetrics.veniceMetrics(usage)[1]
         XCTAssertEqual(needsKey.valueText, "Needs Admin key")
         XCTAssertEqual(needsKey.accessibilityValue, "Needs Admin key")
-        XCTAssertEqual(needsKey.compactValueText(mode: .drain), "Admin key")
+        XCTAssertEqual(needsKey.stateLine, "Spent: needs Admin key")
+        XCTAssertNil(UsagePresentationMetrics.veniceMetrics(usage)[0].stateLine)
         XCTAssertEqual(
             UsageSnapshotStore.veniceMetrics(for: usage).map(\.valueText),
             ["$0.00", "Needs Admin key", "12.5"]
@@ -59,8 +60,8 @@ final class UsagePresentationTests: XCTestCase {
 
     func testMenuBarAmountsStayWithinFiveCharacters() {
         let expected: [(Double, String)] = [
-            (0, "$0.00"), (2.88, "$2.88"), (9.994, "$9.99"), (9.996, "$10"), (99.6, "$100"),
-            (225.08, "$225"), (999.6, "$1.0K"), (1_234, "$1.2K"), (9_960, "$10K"), (22_500, "$22K")
+            (0, "$0.00"), (2.88, "$2.88"), (9.994, "$9.99"), (9.996, "$10"), (99.6, "$99"),
+            (225.08, "$225"), (999.6, "$999"), (1_950, "$1.9K"), (9_960, "$9.9K"), (22_500, "$22K")
         ]
         for (amount, text) in expected {
             XCTAssertEqual(UsagePresentationMetric.menuBarAmount(amount), text)

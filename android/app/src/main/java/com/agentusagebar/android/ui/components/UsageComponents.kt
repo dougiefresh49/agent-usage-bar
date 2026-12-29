@@ -183,6 +183,15 @@ private fun MiniMetricRow(
     metric: UsageMetric,
     fillMode: UsageFillMode = UsageFillMode.DRAIN,
 ) {
+    metric.stateLine?.let {
+        Text(
+            text = it,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+        )
+        return
+    }
     val compact = when (metric.id) {
         UsageMetricPreferences.CLAUDE_FIVE_HOUR -> "5h"
         UsageMetricPreferences.CLAUDE_SEVEN_DAY -> "7d"

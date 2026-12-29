@@ -3,12 +3,13 @@ import Foundation
 /// What a Venice key can still spend, and what the account has spent this month.
 struct VeniceUsage: Equatable {
     /// The plan's prepaid credits, in dollars. Venice shows 100 credits per dollar.
-    let planCredits: Double
-    let usd: Double
+    /// Nil, like `usd`, when Venice left it out.
+    let planCredits: Double?
+    let usd: Double?
     let diem: Double
     var spend: VeniceSpend
 
-    var balance: Double { planCredits + usd }
+    var balance: Double { (planCredits ?? 0) + (usd ?? 0) }
     var diemText: String { diem.formatted(.number.precision(.fractionLength(0...2))) }
 }
 
@@ -46,8 +47,8 @@ struct VeniceRateLimitsResponse: Decodable {
         let balances = data.balances
         guard balances.usd != nil || balances.bundledCredits != nil else { return nil }
         return VeniceUsage(
-            planCredits: balances.bundledCredits ?? 0,
-            usd: balances.usd ?? 0,
+            planCredits: balances.bundledCredits,
+            usd: balances.usd,
             diem: balances.diem ?? 0,
             spend: spend
         )

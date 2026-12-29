@@ -286,7 +286,7 @@ struct SettingsWindowContent: View {
             }
 
             Section("Venice AI") {
-                Text("Any Venice API key shows your balance. An Admin key also shows what you have spent this month. The key is sent only to api.venice.ai and saved locally.")
+                Text("Any Venice API key shows your balance. An Admin key also shows what you have spent this month, but it has full access to your Venice account, so use one only if you want that figure. The key is sent only to api.venice.ai and saved locally.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 

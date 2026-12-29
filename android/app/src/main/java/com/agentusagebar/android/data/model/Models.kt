@@ -336,6 +336,14 @@ data class UsageMetric(
     val isAmount: Boolean
         get() = isTextOnly && detail?.any(Char::isDigit) == true
 
+    /**
+     * A state in words as a line of its own, "Spent: needs Admin key", for places too narrow to
+     * set it beside its label. Null for a value or a dash.
+     */
+    val stateLine: String?
+        get() = detail?.takeIf { isTextOnly && !isAmount }
+            ?.let { "${shortLabel ?: label}: ${it.replaceFirstChar(Char::lowercase)}" }
+
     /** False when [displayValue] is only a dash or "Reset". */
     val hasValue: Boolean
         get() = percentUsed != null || countValue != null || (isTextOnly && detail != null)

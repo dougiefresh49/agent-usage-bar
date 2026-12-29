@@ -5,7 +5,7 @@ Kotlin/Jetpack Compose port of Agent Usage Bar with home-screen widgets.
 ## What you get
 
 - One-page usage overview (Claude / Codex / Grok Build / Antigravity /
-  ElevenLabs). Grok Build and Antigravity show how long ago T3 Code on the Mac
+  ElevenLabs / Venice AI). Grok Build and Antigravity show how long ago T3 Code on the Mac
   checked their numbers
 - Settings for pairing, polling, widget provider, primary/secondary stats,
   appearance, and notification thresholds

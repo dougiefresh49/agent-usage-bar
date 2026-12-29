@@ -266,18 +266,26 @@ struct UsagePresentationMetric: Identifiable, Equatable {
         }
     }
 
+    /// A state in words needs its own line where space is tight: beside "Spent", "Needs Admin
+    /// key" gets cut off or reads as the amount. Nil for everything with a value.
+    var stateLine: String? {
+        guard case .needs(let requirement) = kind else { return nil }
+        return "\(shortLabel): needs \(requirement)"
+    }
+
     /// An amount cut to about five characters for the menu bar: "$2.88", "$225", "$1.2K".
+    /// Cut, not rounded, so it never shows more money than there is.
     static func menuBarAmount(_ amount: Double) -> String {
-        let size = abs(amount)
+        let size = (abs(amount) * 100).rounded() / 100
         let digits: String
-        if size < 9.995 {
+        if size < 10 {
             digits = String(format: "%.2f", size)
-        } else if size < 999.5 {
-            digits = String(format: "%.0f", size)
-        } else if size < 9_950 {
-            digits = String(format: "%.1fK", size / 1_000)
+        } else if size < 1_000 {
+            digits = String(format: "%.0f", size.rounded(.down))
+        } else if size < 10_000 {
+            digits = String(format: "%.1fK", (size / 100).rounded(.down) / 10)
         } else {
-            digits = String(format: "%.0fK", size / 1_000)
+            digits = String(format: "%.0fK", (size / 1_000).rounded(.down))
         }
         return (amount < 0 ? "-$" : "$") + digits
     }
@@ -300,7 +308,6 @@ struct UsagePresentationMetric: Identifiable, Equatable {
 
     /// Overview-card value: used percent in fill, remaining percent in drain; counts and amounts unchanged.
     func compactValueText(mode: UsageFillMode) -> String {
-        if case .needs(let requirement) = kind { return requirement }
         guard case .percentage(let percent?) = kind else { return valueText }
         switch mode {
         case .fill:

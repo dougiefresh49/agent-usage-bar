@@ -138,6 +138,10 @@ class WidgetSnapshotStoreTest {
 
         assertEquals("$225.08", loaded.metrics[0].displayValue)
         assertEquals("Spent —", secondaryTextLine(loaded.metrics[1]))
+        assertEquals(
+            "Spent: needs Admin key",
+            secondaryTextLine(loaded.metrics[1].copy(detail = "Needs Admin key")),
+        )
     }
 
     private fun roundTrip(snapshot: AppUsageSnapshot): LoadedWidgetSnapshot =

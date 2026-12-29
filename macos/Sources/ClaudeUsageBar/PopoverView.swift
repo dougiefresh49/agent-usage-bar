@@ -573,22 +573,28 @@ private struct OverviewMetricRow: View {
     private let barHeight: CGFloat = 5
 
     var body: some View {
+        if let stateLine = metric.stateLine {
+            Text(stateLine)
+                .usageFont(.overviewLabel)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            valueRow
+        }
+    }
+
+    private var valueRow: some View {
         VStack(spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(metric.shortLabel(mode: fillMode))
                     .usageFont(.overviewLabel)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                if case .needs = metric.kind {
-                    // Muted, so it doesn't read as the value itself.
-                    Text(metric.compactValueText(mode: fillMode))
-                        .usageFont(.overviewLabel)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text(metric.compactValueText(mode: fillMode))
-                        .usageFont(.overviewMetric)
-                        .monospacedDigit()
-                }
+                Text(metric.compactValueText(mode: fillMode))
+                    .usageFont(.overviewMetric)
+                    .monospacedDigit()
             }
             .lineLimit(1)
             .minimumScaleFactor(0.85)
@@ -1388,8 +1394,12 @@ private struct VeniceUsageView: View {
                         .usageFont(.moneyHeadline)
                         .monospacedDigit()
                 }
-                providerValueRow("Plan credits", value: ExtraUsage.formatUSD(usage.planCredits))
-                providerValueRow("USD", value: ExtraUsage.formatUSD(usage.usd))
+                if let planCredits = usage.planCredits {
+                    providerValueRow("Plan credits", value: ExtraUsage.formatUSD(planCredits))
+                }
+                if let usd = usage.usd {
+                    providerValueRow("USD balance", value: ExtraUsage.formatUSD(usd))
+                }
                 if usage.diem != 0 {
                     providerValueRow("DIEM", value: usage.diemText)
                 }
@@ -1401,7 +1411,7 @@ private struct VeniceUsageView: View {
                     providerValueRow("Spent this month", value: ExtraUsage.formatUSD(amount))
                 case .needsAdminKey:
                     providerValueRow("Spent this month", value: VeniceSpend.needsAdminKeyText)
-                    providerDetailRow("Venice only shows spend to an Admin key. Save one in Settings to see it.")
+                    providerDetailRow("Venice only shows spend to an Admin key, which has full access to your account. If you want this figure, save one in Settings.")
                 case .unavailable(let reason):
                     providerValueRow("Spent this month", value: "—")
                     providerDetailRow(reason)

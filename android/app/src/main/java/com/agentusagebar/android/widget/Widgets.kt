@@ -188,7 +188,7 @@ private const val MAX_AMOUNT_FONT_SP = 24f
 
 /** The text line for a text-only metric below a cell's main value, such as "Spent $2.88". */
 internal fun secondaryTextLine(metric: UsageMetric): String =
-    "${metric.shortLabel ?: metric.label} ${metric.displayValue}"
+    metric.stateLine ?: "${metric.shortLabel ?: metric.label} ${metric.displayValue}"
 
 private fun ResponsiveOverviewSpec.fitsOneLine(text: String): Boolean =
     text.length * GLYPH_WIDTH_EM * labelFontSizeSp <= cellWidthDp

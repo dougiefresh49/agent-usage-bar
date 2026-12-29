@@ -1478,6 +1478,11 @@ final class ConnectedUsageServiceTests: XCTestCase {
 
         XCTAssertEqual(try XCTUnwrap(service.veniceUsage).balance, 225.08, accuracy: 0.0001)
         XCTAssertEqual(service.veniceUsage?.spend, .needsAdminKey)
+
+        // A balance Venice left out stays unknown instead of becoming a $0.00 row.
+        stubVenice(balance: (200, #"{"data":{"balances":{"USD":4}}}"#), spend: (401, ""))
+        await service.fetchVeniceUsage()
+        XCTAssertEqual(service.veniceUsage, VeniceUsage(planCredits: nil, usd: 4, diem: 0, spend: .needsAdminKey))
         XCTAssertNil(service.veniceError)
         XCTAssertNil(service.veniceBackoffUntil)
     }
