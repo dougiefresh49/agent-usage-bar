@@ -579,9 +579,16 @@ private struct OverviewMetricRow: View {
                     .usageFont(.overviewLabel)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                Text(metric.compactValueText(mode: fillMode))
-                    .usageFont(.overviewMetric)
-                    .monospacedDigit()
+                if case .needs = metric.kind {
+                    // Muted, so it doesn't read as the value itself.
+                    Text(metric.compactValueText(mode: fillMode))
+                        .usageFont(.overviewLabel)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(metric.compactValueText(mode: fillMode))
+                        .usageFont(.overviewMetric)
+                        .monospacedDigit()
+                }
             }
             .lineLimit(1)
             .minimumScaleFactor(0.85)

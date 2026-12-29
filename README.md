@@ -115,8 +115,8 @@ Open **Settings…** from the popover:
   | Admin | Yes | Yes |
 
   The balance is your plan credits plus your USD balance. DIEM is listed separately
-  if you have any. The month runs on UTC. An Admin key can also manage your Venice
-  account, so use one only if you want the spend figure.
+  if you have any. The month runs on UTC. An Admin key has full access to
+  Venice's API and can create more keys, so use one only if you want the spend figure.
 
 The OpenAI endpoint uses a browser session. An OpenAI platform API key does not
 expose the subscription limits shown on the account dashboard. Tokens are saved
