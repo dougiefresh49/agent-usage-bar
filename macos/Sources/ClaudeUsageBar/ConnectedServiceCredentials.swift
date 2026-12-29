@@ -2,12 +2,10 @@ import Foundation
 
 struct ConnectedServiceCredentials: Codable, Equatable {
     var openAISessionToken: String?
-    var cursorSessionToken: String?
     var elevenLabsAPIKey: String?
 
     var isEmpty: Bool {
         openAISessionToken?.isEmpty != false
-            && cursorSessionToken?.isEmpty != false
             && elevenLabsAPIKey?.isEmpty != false
     }
 }
@@ -48,6 +46,15 @@ struct ConnectedServiceCredentialsStore {
         return credentials
     }
 
+    /// Rewrites a file that still holds the Cursor token earlier versions saved, since no
+    /// screen can clear it any more.
+    func removeRetiredCredentials() {
+        guard let data = try? Data(contentsOf: credentialsFileURL),
+              let stored = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              stored["cursorSessionToken"] != nil else { return }
+        try? save(load())
+    }
+
     func delete() {
         try? fileManager.removeItem(at: credentialsFileURL)
     }
@@ -70,20 +77,6 @@ enum ConnectedTokenNormalizer {
             with: "",
             options: .regularExpression
         )
-    }
-
-    static func cursor(_ input: String) -> String? {
-        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-
-        if let token = firstMatch(
-            in: trimmed,
-            pattern: #"(?i)WorkosCursorSessionToken=([^;'"\\\s]+)"#
-        ) {
-            return token
-        }
-
-        return trimmed
     }
 
     static func elevenLabs(_ input: String) -> String? {

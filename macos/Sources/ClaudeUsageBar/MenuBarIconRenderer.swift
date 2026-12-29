@@ -51,8 +51,9 @@ private func renderBarsIcon(
 
         let barX = logoSize + logoGap + labelWidth + labelGap
         let labelX = logoSize + logoGap
-        let topY = (iconHeight - barHeight * 2 - rowGap) / 2
         let rows = normalizedMetrics(metrics)
+        let rowCount = CGFloat(rows.count)
+        let topY = (iconHeight - barHeight * rowCount - rowGap * (rowCount - 1)) / 2
 
         for (index, metric) in rows.enumerated() {
             let rowY = topY + CGFloat(index) * (barHeight + rowGap)
@@ -129,8 +130,8 @@ private func renderCapsuleIcon(
 private func normalizedMetrics(
     _ metrics: [UsagePresentationMetric]
 ) -> [UsagePresentationMetric?] {
-    let values = Array(metrics.prefix(2)).map(Optional.some)
-    return values + Array(repeating: nil, count: max(0, 2 - values.count))
+    // One window fills the icon; only an empty provider shows placeholders.
+    metrics.isEmpty ? [nil, nil] : Array(metrics.prefix(2))
 }
 
 private func drawSplitCapsule(
@@ -154,7 +155,7 @@ private func drawSplitCapsule(
     NSGraphicsContext.saveGraphicsState()
     outerPath.addClip()
 
-    let cellWidth = width / 2
+    let cellWidth = width / CGFloat(metrics.count)
     for (index, metric) in metrics.enumerated() {
         let cellRect = NSRect(
             x: x + CGFloat(index) * cellWidth,
@@ -194,6 +195,7 @@ private func drawSplitCapsule(
     outerPath.lineWidth = 1
     outerPath.stroke()
 
+    guard metrics.count > 1 else { return }
     let divider = NSBezierPath()
     divider.move(to: NSPoint(x: x + width / 2, y: y + 2))
     divider.line(to: NSPoint(x: x + width / 2, y: y + height - 2))

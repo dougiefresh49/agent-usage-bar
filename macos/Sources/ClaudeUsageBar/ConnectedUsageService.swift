@@ -9,39 +9,24 @@ enum OpenAICredentialSource: Equatable {
     case none
 }
 
-enum CursorCredentialSource: Equatable {
-    case pasted
-    case cursorCLI
-    case environment
-    case none
-}
-
 @MainActor
 final class ConnectedUsageService: ObservableObject {
-    @Published private(set) var cursorUsage: CursorUsageResponse?
+    /// What T3 Code last saved for Grok Build and Antigravity; empty until the first read.
+    @Published private(set) var t3CodeUsage: [T3CodeProvider: T3CodeUsage] = [:]
     @Published private(set) var openAIUsage: OpenAIUsageResponse?
     @Published private(set) var openAIResetCredits: OpenAIResetCreditsResponse?
     @Published private(set) var elevenLabsUsage: ElevenLabsSubscriptionResponse?
-    @Published private(set) var cursorError: String?
     @Published private(set) var openAIError: String?
     @Published private(set) var elevenLabsError: String?
-    @Published private(set) var cursorLastUpdated: Date?
     @Published private(set) var openAILastUpdated: Date?
     @Published private(set) var elevenLabsLastUpdated: Date?
-    @Published private(set) var isCursorConfigured = false
     @Published private(set) var isOpenAIConfigured = false
     @Published private(set) var isElevenLabsConfigured = false
     @Published private(set) var openAICredentialSource: OpenAICredentialSource = .none
-    @Published private(set) var cursorCredentialSource: CursorCredentialSource = .none
     @Published private(set) var openAIAccountID: String?
     @Published private(set) var openAITokenExpiry: Date?
-    @Published private(set) var cursorTokenExpiry: Date?
     /// True when a pasted OpenAI token is in the store, even if CLI login is the active source.
     @Published private(set) var hasStoredOpenAIToken = false
-    /// True when a pasted Cursor token is in the store, even if CLI login is the active source.
-    @Published private(set) var hasStoredCursorToken = false
-    @Published private(set) var cursorPlanInfo: CursorPlanInfoResponse?
-    @Published private(set) var cursorGrokBotUsage: CursorGrokBotUsageResponse?
     /// Last Use reset result for the popover; the view clears it after a few seconds.
     @Published var resetCreditOutcome: (message: String, at: Date)?
     /// Mirrors `resetCreditRedeemer.isRedeeming` as published state so SwiftUI re-renders around a redemption.
@@ -50,33 +35,26 @@ final class ConnectedUsageService: ObservableObject {
     let resetCreditRedeemer: OpenAIResetCreditRedeemer
 
     private let session: URLSession
-    private let cursorEndpoint: URL
     private let openAIUsageEndpoint: URL
     private let openAIResetCreditsEndpoint: URL
     private let elevenLabsSubscriptionEndpoint: URL
     private let credentialsStore: ConnectedServiceCredentialsStore
     private let environment: [String: String]
     private let codexAuthLoader: () -> CodexCLICredentials?
-    private let cursorKeychainRunner: CursorCLIKeychain.Runner
-    private let planInfoInterval: TimeInterval
-    private var lastCursorPlanInfoFetch: Date?
-    private var isFetchingCursorPlanInfo = false
+    private let t3CodeDirectory: URL
+    private var t3CodeResetTimer: Timer?
     private var openAIAccountIDCredentialIdentity: String?
     var snapshotStore: UsageSnapshotStore?
     var notificationService: NotificationService?
     private var timer: Timer?
     private var pollingMinutes: Int
     private var isPollingPaused = false
-    private var cursorBackoffUntil: Date?
     private(set) var openAIBackoffUntil: Date?
     private var elevenLabsBackoffUntil: Date?
-    private var cursorBackoffInterval: TimeInterval?
     private(set) var openAIBackoffInterval: TimeInterval?
     private var elevenLabsBackoffInterval: TimeInterval?
-    private var cursorFetchTask: Task<Void, Never>?
     private var openAIFetchTask: Task<Void, Never>?
     private var elevenLabsFetchTask: Task<Void, Never>?
-    private var pendingManualCursorRefresh = false
     private var pendingManualOpenAIRefresh = false
     private var pendingManualElevenLabsRefresh = false
     private let lowPowerModeEnabled: () -> Bool
@@ -98,29 +76,27 @@ final class ConnectedUsageService: ObservableObject {
     private(set) var installedPollingInterval: TimeInterval?
 
     var hasAnyConfiguredService: Bool {
-        isCursorConfigured || isOpenAIConfigured || isElevenLabsConfigured
+        isOpenAIConfigured || isElevenLabsConfigured
     }
 
     init(
         session: URLSession = .shared,
-        cursorEndpoint: URL = URL(string: "https://cursor.com/api/dashboard/get-current-period-usage")!,
         openAIUsageEndpoint: URL = URL(string: "https://chatgpt.com/backend-api/wham/usage")!,
         openAIResetCreditsEndpoint: URL = URL(string: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits")!,
         elevenLabsSubscriptionEndpoint: URL = URL(string: "https://api.elevenlabs.io/v1/user/subscription")!,
         credentialsStore: ConnectedServiceCredentialsStore = ConnectedServiceCredentialsStore(),
         environment: [String: String] = ProcessInfo.processInfo.environment,
         codexAuthLoader: (() -> CodexCLICredentials?)? = nil,
-        cursorKeychainRunner: CursorCLIKeychain.Runner? = nil,
-        planInfoInterval: TimeInterval = 3600,
+        t3CodeDirectory: URL = T3CodeUsage.defaultDirectory,
         resetCreditRedeemer: OpenAIResetCreditRedeemer? = nil,
         lowPowerModeEnabled: @escaping () -> Bool = {
             ProcessInfo.processInfo.isLowPowerModeEnabled
         }
     ) {
         self.session = session
+        self.t3CodeDirectory = t3CodeDirectory
         self.resetCreditRedeemer = resetCreditRedeemer
             ?? OpenAIResetCreditRedeemer(session: session, defaults: .standard)
-        self.cursorEndpoint = cursorEndpoint
         self.openAIUsageEndpoint = openAIUsageEndpoint
         self.openAIResetCreditsEndpoint = openAIResetCreditsEndpoint
         self.elevenLabsSubscriptionEndpoint = elevenLabsSubscriptionEndpoint
@@ -129,8 +105,6 @@ final class ConnectedUsageService: ObservableObject {
         self.codexAuthLoader = codexAuthLoader ?? {
             CodexAuthFile.load(environment: environment)
         }
-        self.cursorKeychainRunner = cursorKeychainRunner ?? CursorCLIKeychain.defaultRunner
-        self.planInfoInterval = planInfoInterval
         self.lowPowerModeEnabled = lowPowerModeEnabled
 
         let storedMinutes = UserDefaults.standard.integer(forKey: "pollingMinutes")
@@ -142,6 +116,7 @@ final class ConnectedUsageService: ObservableObject {
 
     func startPolling() {
         isPollingPaused = false
+        credentialsStore.removeRetiredCredentials()
         updateConfiguredState()
         Task { await fetchAll(trigger: .automatic) }
         scheduleTimer()
@@ -181,11 +156,8 @@ final class ConnectedUsageService: ObservableObject {
     /// Popover-open path: refresh providers whose last successful fetch is older than `interval`.
     func refreshIfStale(olderThan interval: TimeInterval) async {
         updateConfiguredState()
+        refreshT3CodeUsage()
         let now = Date()
-        if isCursorConfigured {
-            let stale = cursorLastUpdated.map { now.timeIntervalSince($0) > interval } ?? true
-            if stale { await fetchCursorUsage(trigger: .automatic) }
-        }
         if isOpenAIConfigured {
             let stale = openAILastUpdated.map { now.timeIntervalSince($0) > interval } ?? true
             if stale { await fetchOpenAIUsage(trigger: .automatic) }
@@ -199,24 +171,15 @@ final class ConnectedUsageService: ObservableObject {
 
     func fetchAll(trigger: PollingBackoff.Trigger = .manual) async {
         updateConfiguredState()
-        async let cursor: Void = fetchCursorUsage(trigger: trigger)
+        refreshT3CodeUsage()
         async let openAI: Void = fetchOpenAIUsage(trigger: trigger)
         async let elevenLabs: Void = fetchElevenLabsUsage(trigger: trigger)
-        _ = await (cursor, openAI, elevenLabs)
+        _ = await (openAI, elevenLabs)
         pollCompletionCount &+= 1
     }
 
     func fetchAll(force: Bool) async {
         await fetchAll(trigger: force ? .manual : .scheduled)
-    }
-
-    func saveCursorToken(_ rawToken: String) throws {
-        guard let token = ConnectedTokenNormalizer.cursor(rawToken) else { return }
-        var credentials = credentialsStore.load()
-        credentials.cursorSessionToken = token
-        try credentialsStore.save(credentials)
-        updateConfiguredState()
-        cursorError = nil
     }
 
     func saveOpenAIToken(_ rawToken: String) throws {
@@ -235,25 +198,6 @@ final class ConnectedUsageService: ObservableObject {
         try credentialsStore.save(credentials)
         updateConfiguredState()
         elevenLabsError = nil
-    }
-
-    func clearCursorToken() {
-        var credentials = credentialsStore.load()
-        credentials.cursorSessionToken = nil
-        try? credentialsStore.save(credentials)
-        cursorError = nil
-        updateConfiguredState()
-        if isCursorConfigured {
-            Task { await fetchCursorUsage() }
-        } else {
-            snapshotStore?.remove(provider: "cursor")
-            cursorUsage = nil
-            cursorLastUpdated = nil
-            cursorPlanInfo = nil
-            cursorGrokBotUsage = nil
-            lastCursorPlanInfoFetch = nil
-            cursorTokenExpiry = nil
-        }
     }
 
     func clearOpenAIToken() {
@@ -285,127 +229,46 @@ final class ConnectedUsageService: ObservableObject {
         updateConfiguredState()
     }
 
-    func fetchCursorUsage(trigger: PollingBackoff.Trigger = .manual) async {
-        if let cursorFetchTask {
-            if trigger == .manual {
-                pendingManualCursorRefresh = true
+    /// Reads T3 Code's saved usage for Grok Build and Antigravity. Local files only, so it
+    /// runs on every poll and popover open without debounce or backoff.
+    func refreshT3CodeUsage(now: Date = Date()) {
+        for source in T3CodeProvider.allCases {
+            let usage = T3CodeUsage.load(source, from: t3CodeDirectory)
+            t3CodeUsage[source] = usage
+            switch usage {
+            case .known(let checkedAt, let windows):
+                snapshotStore?.updateFromT3Code(
+                    source,
+                    metrics: UsageSnapshotStore.t3CodeMetrics(for: windows, now: now),
+                    checkedAt: checkedAt
+                )
+                notificationService?.checkT3Code(source, windows: windows, now: now)
+            case .unknown(let message):
+                snapshotStore?.updateFromT3Code(source, unknown: message)
             }
-            await cursorFetchTask.value
-            // The task owner runs the trailing manual fetch; no recursion here.
-            return
         }
-
-        if !trigger.skipsBackoff,
-           PollingBackoff.shouldSkipForBackoff(until: cursorBackoffUntil) {
-            return
-        }
-        if !trigger.skipsDebounce,
-           PollingBackoff.shouldSkipScheduledPoll(lastSuccessfulFetch: cursorLastUpdated) {
-            return
-        }
-
-        let task = Task { [weak self] in
-            guard let self else { return }
-            repeat {
-                self.pendingManualCursorRefresh = false
-                await self.performFetchCursorUsage()
-            } while self.pendingManualCursorRefresh
-        }
-        cursorFetchTask = task
-        await task.value
-        cursorFetchTask = nil
-        if pendingManualCursorRefresh {
-            await fetchCursorUsage(trigger: .manual)
-        }
+        scheduleT3CodeResetRefresh(now: now)
     }
 
-    func fetchCursorUsage(force: Bool) async {
-        await fetchCursorUsage(trigger: force ? .manual : .scheduled)
-    }
-
-    private func performFetchCursorUsage() async {
-        updateConfiguredState()
-        guard let resolved = resolveCursorCredential() else { return }
-
-        do {
-            let decoded: CursorUsageResponse
-            if resolved.source == .cursorCLI {
-                var request = CursorConnectAPI.request(
-                    method: CursorConnectAPI.getCurrentPeriodUsage,
-                    token: resolved.token
-                )
-                request.timeoutInterval = PollingBackoff.usageRequestTimeout
-                let data = try await responseData(
-                    for: request,
-                    serviceName: "Cursor",
-                    unauthorizedMessage: Self.cursorCLIUnauthorizedMessage
-                )
-                decoded = try JSONDecoder().decode(CursorUsageResponse.self, from: data)
-                let planRateLimited = await fetchCursorPlanInfoIfNeeded(token: resolved.token)
-                let grokBotRateLimited = await fetchCursorGrokBotUsage(token: resolved.token)
-                cursorUsage = decoded
-                cursorError = nil
-                cursorLastUpdated = Date()
-                if !planRateLimited, !grokBotRateLimited {
-                    clearBackoff(provider: .cursor)
-                }
-                snapshotStore?.update(
-                    provider: "cursor",
-                    metrics: UsageSnapshotStore.cursorMetrics(
-                        for: decoded,
-                        grokBot: cursorGrokBotUsage
-                    ),
-                    plan: cursorSnapshotPlan(from: decoded)
-                )
-                notificationService?.checkCursor(
-                    apiPercent: decoded.planUsage?.apiPercentUsed,
-                    autoPercent: decoded.planUsage?.autoPercentUsed,
-                    creditPercent: decoded.spendLimitUsage?.utilization
-                )
-            } else {
-                cursorPlanInfo = nil
-                cursorGrokBotUsage = nil
-                lastCursorPlanInfoFetch = nil
-                var request = URLRequest(
-                    url: cursorEndpoint,
-                    timeoutInterval: PollingBackoff.usageRequestTimeout
-                )
-                request.httpMethod = "POST"
-                request.httpBody = Data("{}".utf8)
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.setValue("https://cursor.com", forHTTPHeaderField: "Origin")
-                request.setValue("https://cursor.com/dashboard?tab=spending", forHTTPHeaderField: "Referer")
-                request.setValue("WorkosCursorSessionToken=\(resolved.token)", forHTTPHeaderField: "Cookie")
-                let data = try await responseData(for: request, serviceName: "Cursor")
-                decoded = try JSONDecoder().decode(CursorUsageResponse.self, from: data)
-                cursorUsage = decoded
-                cursorError = nil
-                cursorLastUpdated = Date()
-                clearBackoff(provider: .cursor)
-                snapshotStore?.update(
-                    provider: "cursor",
-                    metrics: UsageSnapshotStore.cursorMetrics(
-                        for: decoded,
-                        grokBot: cursorGrokBotUsage
-                    ),
-                    plan: cursorSnapshotPlan(from: decoded)
-                )
-                notificationService?.checkCursor(
-                    apiPercent: decoded.planUsage?.apiPercentUsed,
-                    autoPercent: decoded.planUsage?.autoPercentUsed,
-                    creditPercent: decoded.spendLimitUsage?.utilization
-                )
+    /// Re-reads when the next window resets, so the menu bar and widgets don't keep showing
+    /// last window's number until the next poll.
+    private func scheduleT3CodeResetRefresh(now: Date) {
+        t3CodeResetTimer?.invalidate()
+        t3CodeResetTimer = nil
+        let nextReset = t3CodeUsage.values
+            .flatMap { usage -> [T3CodeWindow] in
+                guard case .known(_, let windows) = usage else { return [] }
+                return windows
             }
-        } catch let error as ConnectedUsageError {
-            if case .rateLimited(_, let retryAfter) = error {
-                applyBackoff(provider: .cursor, retryAfter: retryAfter)
-            }
-            cursorError = error.localizedDescription
-            writeCursorSnapshotError()
-        } catch {
-            cursorError = error.localizedDescription
-            writeCursorSnapshotError()
+            .compactMap(\.resetsAt)
+            .filter { $0 > now }
+            .min()
+        guard let nextReset else { return }
+        let timer = Timer(fire: nextReset.addingTimeInterval(1), interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshT3CodeUsage() }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        t3CodeResetTimer = timer
     }
 
     func fetchOpenAIUsage(trigger: PollingBackoff.Trigger = .manual) async {
@@ -679,46 +542,9 @@ final class ConnectedUsageService: ObservableObject {
         snapshotStore?.update(provider: "openai", error: openAIError)
     }
 
-    private func writeCursorSnapshotError() {
-        guard let cursorError else { return }
-        snapshotStore?.update(provider: "cursor", error: cursorError)
-    }
-
     private func writeElevenLabsSnapshotError() {
         guard let elevenLabsError else { return }
         snapshotStore?.update(provider: "elevenlabs", error: elevenLabsError)
-    }
-
-    private func cursorSnapshotPlan(from usage: CursorUsageResponse) -> UsageSnapshotPlan? {
-        let info = cursorPlanInfo?.planInfo
-        let renewsAt = Self.millisecondDate(from: info?.billingCycleEnd) ?? usage.billingCycleEndDate
-        let included = info?.includedAmountCents
-        let usedAmountCents: Int?
-        if let included, let percent = usage.planUsage?.totalPercentUsed {
-            usedAmountCents = Int((Double(included) * percent / 100).rounded())
-        } else {
-            usedAmountCents = nil
-        }
-        let plan = UsageSnapshotPlan(
-            label: info?.planName,
-            priceText: info?.price,
-            renewsAt: renewsAt,
-            includedAmountCents: included,
-            usedAmountCents: usedAmountCents
-        )
-        if plan.label == nil,
-           plan.priceText == nil,
-           plan.renewsAt == nil,
-           plan.includedAmountCents == nil,
-           plan.usedAmountCents == nil {
-            return nil
-        }
-        return plan
-    }
-
-    private static func millisecondDate(from value: String?) -> Date? {
-        guard let value, let milliseconds = Double(value) else { return nil }
-        return Date(timeIntervalSince1970: milliseconds / 1_000)
     }
 
     private static func deviceRedeemErrorMessage(_ error: Error) -> String {
@@ -809,75 +635,6 @@ final class ConnectedUsageService: ObservableObject {
         }
     }
 
-    /// Returns `true` when plan info hit a 429 and applied provider backoff.
-    @discardableResult
-    private func fetchCursorPlanInfoIfNeeded(token: String) async -> Bool {
-        let now = Date()
-        if isFetchingCursorPlanInfo {
-            return false
-        }
-        if let lastCursorPlanInfoFetch,
-           now.timeIntervalSince(lastCursorPlanInfoFetch) < planInfoInterval {
-            return false
-        }
-
-        isFetchingCursorPlanInfo = true
-        lastCursorPlanInfoFetch = now
-        defer { isFetchingCursorPlanInfo = false }
-
-        do {
-            var request = CursorConnectAPI.request(
-                method: CursorConnectAPI.getPlanInfo,
-                token: token
-            )
-            request.timeoutInterval = PollingBackoff.secondaryRequestTimeout
-            let data = try await responseData(
-                for: request,
-                serviceName: "Cursor",
-                unauthorizedMessage: Self.cursorCLIUnauthorizedMessage
-            )
-            cursorPlanInfo = try JSONDecoder().decode(CursorPlanInfoResponse.self, from: data)
-            return false
-        } catch let error as ConnectedUsageError {
-            if case .rateLimited(_, let retryAfter) = error {
-                applyBackoff(provider: .cursor, retryAfter: retryAfter)
-                return true
-            }
-            return false
-        } catch {
-            return false
-        }
-    }
-
-    /// Returns `true` when Grok Bot usage hit a 429 and applied provider backoff.
-    @discardableResult
-    private func fetchCursorGrokBotUsage(token: String) async -> Bool {
-        do {
-            var request = CursorConnectAPI.request(
-                method: CursorConnectAPI.getSandUsageStatus,
-                token: token
-            )
-            request.timeoutInterval = PollingBackoff.secondaryRequestTimeout
-            let data = try await responseData(
-                for: request,
-                serviceName: "Cursor",
-                unauthorizedMessage: Self.cursorCLIUnauthorizedMessage
-            )
-            cursorGrokBotUsage = try JSONDecoder().decode(CursorGrokBotUsageResponse.self, from: data)
-            return false
-        } catch let error as ConnectedUsageError {
-            if case .rateLimited(_, let retryAfter) = error {
-                applyBackoff(provider: .cursor, retryAfter: retryAfter)
-                return true
-            }
-            cursorGrokBotUsage = nil
-            return false
-        } catch {
-            cursorGrokBotUsage = nil
-            return false
-        }
-    }
-
     private func openAIResponseData(
         endpoint: URL,
         token: String,
@@ -927,7 +684,7 @@ final class ConnectedUsageService: ObservableObject {
     }
 
     private enum BackoffProvider {
-        case cursor, openAI, elevenLabs
+        case openAI, elevenLabs
     }
 
     private func applyBackoff(provider: BackoffProvider, retryAfter: TimeInterval?) {
@@ -937,7 +694,6 @@ final class ConnectedUsageService: ObservableObject {
         )
         let current: TimeInterval
         switch provider {
-        case .cursor: current = cursorBackoffInterval ?? base
         case .openAI: current = openAIBackoffInterval ?? base
         case .elevenLabs: current = elevenLabsBackoffInterval ?? base
         }
@@ -947,9 +703,6 @@ final class ConnectedUsageService: ObservableObject {
         )
         let until = Date().addingTimeInterval(delay)
         switch provider {
-        case .cursor:
-            cursorBackoffInterval = delay
-            cursorBackoffUntil = until
         case .openAI:
             openAIBackoffInterval = delay
             openAIBackoffUntil = until
@@ -961,9 +714,6 @@ final class ConnectedUsageService: ObservableObject {
 
     private func clearBackoff(provider: BackoffProvider) {
         switch provider {
-        case .cursor:
-            cursorBackoffInterval = nil
-            cursorBackoffUntil = nil
         case .openAI:
             openAIBackoffInterval = nil
             openAIBackoffUntil = nil
@@ -1024,27 +774,9 @@ final class ConnectedUsageService: ObservableObject {
         return nil
     }
 
-    private func resolveCursorCredential() -> ResolvedCursorCredential? {
-        if let cli = CursorCLIKeychain.load(runner: cursorKeychainRunner) {
-            return ResolvedCursorCredential(
-                token: cli.accessToken,
-                source: .cursorCLI,
-                expiry: JWTClaims.expiry(of: cli.accessToken)
-            )
-        }
-        if let pasted = credentialsStore.load().cursorSessionToken {
-            return ResolvedCursorCredential(token: pasted, source: .pasted, expiry: nil)
-        }
-        if let env = environment["CURSOR_SESSION_TOKEN"].flatMap(ConnectedTokenNormalizer.cursor) {
-            return ResolvedCursorCredential(token: env, source: .environment, expiry: nil)
-        }
-        return nil
-    }
-
     private func updateConfiguredState() {
         let stored = credentialsStore.load()
         hasStoredOpenAIToken = stored.openAISessionToken != nil
-        hasStoredCursorToken = stored.cursorSessionToken != nil
 
         if let openAI = resolveOpenAICredential() {
             isOpenAIConfigured = true
@@ -1065,19 +797,6 @@ final class ConnectedUsageService: ObservableObject {
             openAIAccountIDCredentialIdentity = nil
         }
 
-        if let cursor = resolveCursorCredential() {
-            isCursorConfigured = true
-            cursorCredentialSource = cursor.source
-            cursorTokenExpiry = cursor.source == .cursorCLI ? cursor.expiry : nil
-        } else {
-            isCursorConfigured = false
-            cursorCredentialSource = .none
-            cursorTokenExpiry = nil
-            cursorPlanInfo = nil
-            cursorGrokBotUsage = nil
-            lastCursorPlanInfoFetch = nil
-        }
-
         isElevenLabsConfigured = elevenLabsAPIKey != nil
     }
 
@@ -1096,20 +815,12 @@ final class ConnectedUsageService: ObservableObject {
 
     private static let openAICLIUnauthorizedMessage =
         "Codex login expired. Run any codex command or `codex login` to refresh."
-    private static let cursorCLIUnauthorizedMessage =
-        "Cursor CLI login expired. Run `cursor-agent login`."
 }
 
 private struct ResolvedOpenAICredential {
     let token: String
     let source: OpenAICredentialSource
     let accountId: String?
-    let expiry: Date?
-}
-
-private struct ResolvedCursorCredential {
-    let token: String
-    let source: CursorCredentialSource
     let expiry: Date?
 }
 

@@ -3,8 +3,6 @@ package com.agentusagebar.android.data.sync
 import com.agentusagebar.android.data.model.AppUsageSnapshot
 import com.agentusagebar.android.data.model.ClaudeProfileOrganization
 import com.agentusagebar.android.data.model.ClaudeProfileResponse
-import com.agentusagebar.android.data.model.CursorPlanInfo
-import com.agentusagebar.android.data.model.CursorPlanInfoResponse
 import com.agentusagebar.android.data.model.ProviderUsageState
 import com.agentusagebar.android.data.model.SnapshotCreditItem
 import com.agentusagebar.android.data.model.UsageMetric
@@ -40,10 +38,6 @@ data class UsageSnapshotProviderDocument(
 @Serializable
 data class UsageSnapshotPlanDocument(
     val label: String? = null,
-    val priceText: String? = null,
-    val renewsAt: String? = null,
-    val includedAmountCents: Int? = null,
-    val usedAmountCents: Int? = null,
     val status: String? = null,
 )
 
@@ -99,20 +93,20 @@ fun UsageSnapshotDocument.toAppUsageSnapshot(
                 provider = provider,
                 isConfigured = true,
                 metrics = entry.metrics.map { it.toUsageMetric(provider) },
-                error = entry.error?.let { "On the Mac: $it" },
+                error = entry.error?.let {
+                    if (provider.readsFromT3Code) it else "On the Mac: $it"
+                },
                 updatedAtEpochMs = parseIsoToEpochMs(entry.updatedAt),
             )
         }
     }
     val claudePlan = this.providers[UsageProvider.CLAUDE.snapshotKey]?.plan
-    val cursorPlan = this.providers[UsageProvider.CURSOR.snapshotKey]?.plan
     val openAI = this.providers[UsageProvider.OPENAI.snapshotKey]
     val credits = openAI?.credits
     return AppUsageSnapshot(
         generatedAtEpochMs = parseIsoToEpochMs(generatedAt) ?: 0L,
         providers = providers,
         claudeProfile = claudePlan?.toClaudeProfile(),
-        cursorPlanInfo = cursorPlan?.toCursorPlanInfo(),
         openAIPlanType = openAI?.plan?.label?.takeIf { it.isNotBlank() },
         openAICreditsAvailable = credits?.available ?: 0,
         openAICreditItems = credits?.items.orEmpty().map {
@@ -147,7 +141,8 @@ val UsageProvider.snapshotKey: String
     get() = when (this) {
         UsageProvider.CLAUDE -> "claude"
         UsageProvider.OPENAI -> "openai"
-        UsageProvider.CURSOR -> "cursor"
+        UsageProvider.GROK -> "grok"
+        UsageProvider.ANTIGRAVITY -> "antigravity"
         UsageProvider.ELEVENLABS -> "elevenlabs"
     }
 
@@ -175,9 +170,15 @@ internal fun mapSnapshotMetricId(provider: UsageProvider, snapshotId: String): S
         UsageProvider.OPENAI to "primary" -> UsageMetricPreferences.OPENAI_PRIMARY
         UsageProvider.OPENAI to "secondary" -> UsageMetricPreferences.OPENAI_SECONDARY
         UsageProvider.OPENAI to "reset_credits" -> UsageMetricPreferences.OPENAI_RESET_CREDITS
-        UsageProvider.CURSOR to "models" -> UsageMetricPreferences.CURSOR_MODELS
-        UsageProvider.CURSOR to "api" -> UsageMetricPreferences.CURSOR_API
-        UsageProvider.CURSOR to "grok_bot" -> UsageMetricPreferences.CURSOR_GROK_BOT
+        UsageProvider.GROK to "weekly" -> UsageMetricPreferences.GROK_WEEKLY
+        UsageProvider.ANTIGRAVITY to "gemini-5h" ->
+            UsageMetricPreferences.ANTIGRAVITY_GEMINI_FIVE_HOUR
+        UsageProvider.ANTIGRAVITY to "gemini-weekly" ->
+            UsageMetricPreferences.ANTIGRAVITY_GEMINI_WEEKLY
+        UsageProvider.ANTIGRAVITY to "3p-5h" ->
+            UsageMetricPreferences.ANTIGRAVITY_CLAUDE_GPT_FIVE_HOUR
+        UsageProvider.ANTIGRAVITY to "3p-weekly" ->
+            UsageMetricPreferences.ANTIGRAVITY_CLAUDE_GPT_WEEKLY
         UsageProvider.ELEVENLABS to "credits" -> UsageMetricPreferences.ELEVENLABS_CREDITS
         UsageProvider.ELEVENLABS to "remaining" -> UsageMetricPreferences.ELEVENLABS_REMAINING
         else -> snapshotId
@@ -200,24 +201,6 @@ private fun UsageSnapshotPlanDocument.toClaudeProfile(): ClaudeProfileResponse? 
         organization = ClaudeProfileOrganization(
             organizationType = label,
             subscriptionStatus = status,
-        ),
-    )
-}
-
-private fun UsageSnapshotPlanDocument.toCursorPlanInfo(): CursorPlanInfoResponse? {
-    val name = label?.takeIf { it.isNotBlank() }
-    val price = priceText?.takeIf { it.isNotBlank() }
-    val renewsAtMs = parseIsoToEpochMs(renewsAt)
-    if (name == null && price == null && renewsAtMs == null && includedAmountCents == null && usedAmountCents == null) {
-        return null
-    }
-    return CursorPlanInfoResponse(
-        planInfo = CursorPlanInfo(
-            planName = name,
-            includedAmountCents = includedAmountCents,
-            usedAmountCents = usedAmountCents,
-            price = price,
-            billingCycleEnd = renewsAtMs?.toString(),
         ),
     )
 }

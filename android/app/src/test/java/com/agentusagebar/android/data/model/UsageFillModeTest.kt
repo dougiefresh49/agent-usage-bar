@@ -50,7 +50,7 @@ class UsageFillModeTest {
     }
 
     @Test
-    fun drainLabels_elevenLabsAndCursor_claudeUnchanged() {
+    fun drainLabels_elevenLabsOnly_othersUnchanged() {
         assertEquals(
             "Credits",
             metricLabelForMode(
@@ -68,10 +68,10 @@ class UsageFillModeTest {
             ),
         )
         assertEquals(
-            "Grok Bot",
+            "Weekly limit",
             metricLabelForMode(
-                UsageMetricPreferences.CURSOR_GROK_BOT,
-                "Grok Bot",
+                UsageMetricPreferences.GROK_WEEKLY,
+                "Weekly limit",
                 UsageFillMode.DRAIN,
             ),
         )

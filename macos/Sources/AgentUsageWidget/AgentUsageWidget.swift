@@ -4,7 +4,8 @@ import WidgetKit
 private enum WidgetProvider: String, CaseIterable, Identifiable, Codable {
     case claude
     case openai
-    case cursor
+    case grok
+    case antigravity
     case elevenlabs
 
     var id: Self { self }
@@ -12,7 +13,8 @@ private enum WidgetProvider: String, CaseIterable, Identifiable, Codable {
     init(preferenceValue: String?) {
         switch preferenceValue?.lowercased() {
         case "openai": self = .openai
-        case "cursor": self = .cursor
+        case "grok": self = .grok
+        case "antigravity": self = .antigravity
         case "elevenlabs": self = .elevenlabs
         default: self = .claude
         }
@@ -22,7 +24,8 @@ private enum WidgetProvider: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .claude: return "Claude"
         case .openai: return "Codex"
-        case .cursor: return "Cursor"
+        case .grok: return "Grok Build"
+        case .antigravity: return "Antigravity"
         case .elevenlabs: return "ElevenLabs"
         }
     }
@@ -31,9 +34,16 @@ private enum WidgetProvider: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .claude: return "sparkles"
         case .openai: return "circle.hexagongrid"
-        case .cursor: return "cursorarrow.rays"
+        case .grok: return "hammer"
+        case .antigravity: return "atom"
         case .elevenlabs: return "waveform"
         }
+    }
+
+    /// The Mac app reads these from T3 Code, so a number can be old and its window can have
+    /// reset since.
+    var comesFromT3Code: Bool {
+        self == .grok || self == .antigravity
     }
 }
 
@@ -74,8 +84,28 @@ private struct WidgetUsageMetric: Codable, Identifiable, Equatable {
         return "—"
     }
 
+    /// `displayValue` with a large count cut down to fit a small cell, such as "160K".
+    var compactValue: String {
+        guard valueText == nil, let count, count >= 10_000 else { return displayValue }
+        return count.formatted(.number.notation(.compactName))
+    }
+
     var compactLabel: String {
         shortLabel ?? label
+    }
+
+    /// The same window without numbers, for one that reset after its number was read.
+    var withoutUsage: Self {
+        Self(
+            id: id,
+            label: label,
+            shortLabel: shortLabel,
+            percentUsed: nil,
+            count: nil,
+            valueText: nil,
+            resetsAt: nil,
+            resetInterval: resetInterval
+        )
     }
 
     static func percentage(
@@ -136,8 +166,17 @@ private struct WidgetUsageSnapshot: Codable, Equatable {
         WidgetDetailStyle(preferenceValue: preferences?.detailStyle)
     }
 
-    func data(for provider: WidgetProvider) -> WidgetSnapshotProvider? {
-        providers[provider.rawValue]
+    func data(for provider: WidgetProvider, at date: Date) -> WidgetSnapshotProvider? {
+        guard let data = providers[provider.rawValue], provider.comesFromT3Code else {
+            return providers[provider.rawValue]
+        }
+        return WidgetSnapshotProvider(
+            updatedAt: data.updatedAt,
+            metrics: data.metrics.map { metric in
+                guard let resetsAt = metric.resetsAt, resetsAt <= date else { return metric }
+                return metric.withoutUsage
+            }
+        )
     }
 
     static var preview: Self {
@@ -200,24 +239,53 @@ private struct WidgetUsageSnapshot: Codable, Equatable {
                         )
                     ]
                 ),
-                WidgetProvider.cursor.rawValue: WidgetSnapshotProvider(
+                WidgetProvider.grok.rawValue: WidgetSnapshotProvider(
                     updatedAt: now,
                     metrics: [
                         .percentage(
-                            id: "models",
-                            label: "First-Party Models",
-                            shortLabel: "M",
+                            id: "weekly",
+                            label: "Weekly limit",
+                            shortLabel: "7d",
                             value: 12,
-                            resetHours: 240,
-                            intervalHours: 720
+                            resetHours: 60,
+                            intervalHours: 168
+                        )
+                    ]
+                ),
+                WidgetProvider.antigravity.rawValue: WidgetSnapshotProvider(
+                    updatedAt: now,
+                    metrics: [
+                        .percentage(
+                            id: "gemini-5h",
+                            label: "Gemini (5 hour)",
+                            shortLabel: "5h",
+                            value: 34,
+                            resetHours: 2.5,
+                            intervalHours: 5
                         ),
                         .percentage(
-                            id: "api",
-                            label: "API",
-                            shortLabel: "API",
-                            value: 6,
-                            resetHours: 240,
-                            intervalHours: 720
+                            id: "gemini-weekly",
+                            label: "Gemini (7 day)",
+                            shortLabel: "7d",
+                            value: 21,
+                            resetHours: 96,
+                            intervalHours: 168
+                        ),
+                        .percentage(
+                            id: "3p-5h",
+                            label: "Claude and GPT (5 hour)",
+                            shortLabel: "C5h",
+                            value: 8,
+                            resetHours: 2.5,
+                            intervalHours: 5
+                        ),
+                        .percentage(
+                            id: "3p-weekly",
+                            label: "Claude and GPT (7 day)",
+                            shortLabel: "C7d",
+                            value: 15,
+                            resetHours: 96,
+                            intervalHours: 168
                         )
                     ]
                 ),
@@ -264,6 +332,24 @@ private struct WidgetUsageSnapshot: Codable, Equatable {
 private struct UsageWidgetEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetUsageSnapshot
+
+    func data(for provider: WidgetProvider) -> WidgetSnapshotProvider? {
+        snapshot.data(for: provider, at: date)
+    }
+
+    /// How old T3 Code's number is, such as "12m". Nil for the other providers.
+    func age(of provider: WidgetProvider) -> String? {
+        guard provider.comesFromT3Code,
+              let data = data(for: provider), !data.metrics.isEmpty else { return nil }
+        let minutes = max(0, Int(date.timeIntervalSince(data.updatedAt) / 60))
+        if minutes < 60 { return "\(minutes)m" }
+        if minutes < 24 * 60 { return "\(minutes / 60)h" }
+        return "\(minutes / (24 * 60))d"
+    }
+
+    func ageCaption(for provider: WidgetProvider) -> String? {
+        age(of: provider).map { "\($0) ago" }
+    }
 }
 
 private struct UsageWidgetTimelineProvider: TimelineProvider {
@@ -284,9 +370,12 @@ private struct UsageWidgetTimelineProvider: TimelineProvider {
         completion: @escaping (Timeline<UsageWidgetEntry>) -> Void
     ) {
         let now = Date()
-        let entry = UsageWidgetEntry(date: now, snapshot: loadSnapshot() ?? .empty)
+        let snapshot = loadSnapshot() ?? .empty
+        // Later entries move the age on and drop a window that resets before the next reload.
         completion(Timeline(
-            entries: [entry],
+            entries: [0, 5, 10].map { minutes in
+                UsageWidgetEntry(date: now.addingTimeInterval(minutes * 60), snapshot: snapshot)
+            },
             policy: .after(now.addingTimeInterval(15 * 60))
         ))
     }
@@ -319,8 +408,10 @@ private enum WidgetMetricSelection {
             return [primary, modelMetric ?? fallback].compactMap { $0 }
         case .openai:
             preferredIDs = ["primary", "secondary", "reset_credits"]
-        case .cursor:
-            preferredIDs = ["models", "api", "grok_bot"]
+        case .grok:
+            preferredIDs = ["weekly"]
+        case .antigravity:
+            preferredIDs = ["gemini-5h", "gemini-weekly"]
         case .elevenlabs:
             preferredIDs = ["credits", "remaining"]
         }
@@ -345,6 +436,7 @@ private struct WidgetHeader: View {
                 .foregroundStyle(.secondary)
             Text(provider.name)
                 .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+                .minimumScaleFactor(0.7)
                 .lineLimit(1)
             Spacer(minLength: 0)
             if let caption {
@@ -360,9 +452,10 @@ private struct WidgetHeader: View {
 
 private struct ProviderSideLabel: View {
     let provider: WidgetProvider
+    var caption: String?
 
     var body: some View {
-        HStack(spacing: 3) {
+        VStack(alignment: .leading, spacing: 2) {
             Image(systemName: provider.systemImage)
                 .font(.system(size: 8, weight: .semibold))
                 .foregroundStyle(.secondary)
@@ -370,6 +463,13 @@ private struct ProviderSideLabel: View {
                 .font(.system(size: 8, weight: .semibold))
                 .minimumScaleFactor(0.65)
                 .lineLimit(1)
+            if let caption {
+                Text(caption)
+                    .font(.system(size: 8))
+                    .foregroundStyle(.secondary)
+                    .minimumScaleFactor(0.8)
+                    .lineLimit(1)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -427,13 +527,12 @@ private struct MetricCapsule: View {
         HStack(spacing: 0) {
             ForEach(Array(normalizedMetrics.enumerated()), id: \.offset) { index, metric in
                 VStack(spacing: compact ? 3 : 5) {
-                    HStack(spacing: 3) {
-                        Text(metric?.compactLabel ?? "—")
-                            .foregroundStyle(.secondary)
-                        Text(metric?.displayValue ?? "—")
-                            .monospacedDigit()
-                    }
+                    // One Text, so a tight cell shrinks the label and value together.
+                    (Text("\(metric?.compactLabel ?? "—") ").foregroundStyle(.secondary)
+                        + Text((compact ? metric?.compactValue : metric?.displayValue) ?? "—")
+                        .monospacedDigit())
                     .font(.system(size: compact ? 8 : 10, weight: .semibold))
+                    .minimumScaleFactor(0.75)
                     .lineLimit(1)
 
                     if let progress = metric?.progress {
@@ -455,10 +554,10 @@ private struct MetricCapsule: View {
                             .frame(height: compact ? 3 : 4)
                     }
                 }
-                .padding(.horizontal, compact ? 5 : 8)
+                .padding(.horizontal, compact ? 4 : 8)
                 .frame(maxWidth: .infinity)
 
-                if index == 0 {
+                if index < normalizedMetrics.count - 1 {
                     Rectangle()
                         .fill(.primary.opacity(0.12))
                         .frame(width: 1, height: compact ? 22 : 30)
@@ -471,8 +570,8 @@ private struct MetricCapsule: View {
     }
 
     private var normalizedMetrics: [WidgetUsageMetric?] {
-        let values = Array(metrics.prefix(2)).map(Optional.some)
-        return values + Array(repeating: nil, count: max(0, 2 - values.count))
+        // One window fills the capsule; only an empty provider shows placeholders.
+        metrics.isEmpty ? [nil, nil] : Array(metrics.prefix(2))
     }
 }
 
@@ -501,7 +600,7 @@ private struct OrbitGraphic: View {
                 } else if let primary {
                     ring(
                         progress: primary.progress ?? 0,
-                        color: .blue,
+                        color: primary.id == metrics.first?.id ? .blue : .orange,
                         diameter: diameter
                     )
                 } else {
@@ -680,12 +779,30 @@ private struct NoProviderData: View {
     }
 }
 
+/// T3 Code has no usage for this provider. The menu-bar app says why.
+private struct UnknownProviderUsage: View {
+    var compact = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Unknown")
+                .font(compact ? .system(size: 9, weight: .medium) : .caption.weight(.medium))
+            Text("No usage from T3 Code")
+                .font(compact ? .system(size: 8) : .caption2)
+                .foregroundStyle(.secondary)
+                .minimumScaleFactor(0.8)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+}
+
 private struct PreferredProviderDetailsView: View {
     let entry: UsageWidgetEntry
 
     var body: some View {
         let provider = entry.snapshot.preferredProvider
-        let data = entry.snapshot.data(for: provider)
+        let data = entry.data(for: provider)
         let topMetrics = WidgetMetricSelection.topMetrics(for: provider, in: data)
         let topIDs = Set(topMetrics.map(\.id))
         let remaining = data?.metrics.filter { !topIDs.contains($0.id) } ?? []
@@ -693,11 +810,17 @@ private struct PreferredProviderDetailsView: View {
         Group {
             if data == nil {
                 NoProviderData()
+            } else if topMetrics.isEmpty, provider.comesFromT3Code {
+                VStack(alignment: .leading, spacing: 8) {
+                    WidgetHeader(provider: provider)
+                    UnknownProviderUsage()
+                }
+                .padding(8)
             } else {
                 GeometryReader { proxy in
                     if entry.snapshot.detailStyle == .orbit {
                         HStack(spacing: 5) {
-                            ProviderSideLabel(provider: provider)
+                            ProviderSideLabel(provider: provider, caption: entry.ageCaption(for: provider))
                                 .frame(width: 36)
 
                             OrbitGraphic(
@@ -723,20 +846,27 @@ private struct PreferredProviderDetailsView: View {
                     } else {
                         HStack(spacing: 8) {
                             Group {
-                                DetailVisualization(
-                                    style: entry.snapshot.detailStyle,
-                                    metrics: topMetrics
-                                )
-                            }
-                            .frame(width: proxy.size.width * 0.69)
-                            .frame(maxHeight: .infinity, alignment: .center)
-
-                            VStack(spacing: 7) {
-                                ForEach(remaining.prefix(2)) { metric in
-                                    AdditionalMetricCard(metric: metric)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    if let caption = entry.ageCaption(for: provider) {
+                                        WidgetHeader(provider: provider, caption: caption, compact: true)
+                                    }
+                                    DetailVisualization(
+                                        style: entry.snapshot.detailStyle,
+                                        metrics: topMetrics
+                                    )
                                 }
                             }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .frame(width: proxy.size.width * (remaining.isEmpty ? 1 : 0.69))
+                            .frame(maxHeight: .infinity, alignment: .center)
+
+                            if !remaining.isEmpty {
+                                VStack(spacing: 7) {
+                                    ForEach(remaining.prefix(2)) { metric in
+                                        AdditionalMetricCard(metric: metric)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
                         }
                     }
                 }
@@ -787,7 +917,7 @@ private struct PreferredProviderSnapshotView: View {
 
     var body: some View {
         let provider = entry.snapshot.preferredProvider
-        let data = entry.snapshot.data(for: provider)
+        let data = entry.data(for: provider)
         let metrics = WidgetMetricSelection.topMetrics(for: provider, in: data)
 
         Group {
@@ -796,9 +926,14 @@ private struct PreferredProviderSnapshotView: View {
                     WidgetHeader(provider: provider, compact: true)
                     NoProviderData(compact: true)
                 }
+            } else if metrics.isEmpty, provider.comesFromT3Code {
+                VStack(alignment: .leading, spacing: 8) {
+                    WidgetHeader(provider: provider, compact: true)
+                    UnknownProviderUsage(compact: true)
+                }
             } else if entry.snapshot.detailStyle == .orbit {
                 ZStack {
-                    WidgetHeader(provider: provider, compact: true)
+                    WidgetHeader(provider: provider, caption: entry.ageCaption(for: provider), compact: true)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
                     OrbitGraphic(metrics: metrics, diameter: 112, lineWidth: 7)
@@ -816,7 +951,7 @@ private struct PreferredProviderSnapshotView: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: 8) {
-                    WidgetHeader(provider: provider, compact: true)
+                    WidgetHeader(provider: provider, caption: entry.ageCaption(for: provider), compact: true)
                     Spacer(minLength: 0)
                     DetailVisualization(
                         style: entry.snapshot.detailStyle,
@@ -845,7 +980,8 @@ private struct ProviderDetailGridView: View {
             ForEach(WidgetProvider.allCases) { provider in
                 ProviderDetailCard(
                     provider: provider,
-                    data: entry.snapshot.data(for: provider),
+                    data: entry.data(for: provider),
+                    caption: entry.ageCaption(for: provider),
                     style: entry.snapshot.detailStyle
                 )
             }
@@ -857,25 +993,16 @@ private struct ProviderDetailGridView: View {
 private struct ProviderDetailCard: View {
     let provider: WidgetProvider
     let data: WidgetSnapshotProvider?
+    let caption: String?
     let style: WidgetDetailStyle
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            WidgetHeader(provider: provider, compact: true)
+        VStack(alignment: .leading, spacing: 6) {
+            WidgetHeader(provider: provider, caption: caption, compact: true)
             if data == nil {
                 NoProviderData(compact: true)
-            } else if style == .orbit {
-                OrbitGraphic(
-                    metrics: WidgetMetricSelection.topMetrics(for: provider, in: data),
-                    diameter: 88,
-                    lineWidth: 6
-                )
-                .frame(maxWidth: .infinity)
-                OrbitLegend(
-                    metrics: WidgetMetricSelection.topMetrics(for: provider, in: data),
-                    compact: true,
-                    horizontal: true
-                )
+            } else if data?.metrics.isEmpty == true, provider.comesFromT3Code {
+                UnknownProviderUsage(compact: true)
             } else {
                 DetailVisualization(
                     style: style,
@@ -886,7 +1013,7 @@ private struct ProviderDetailCard: View {
             }
         }
         .padding(7)
-        .frame(maxWidth: .infinity, minHeight: 158, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
         .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 11))
         .overlay(
             RoundedRectangle(cornerRadius: 11)
@@ -902,6 +1029,7 @@ private struct OverviewGridView: View {
         LazyVGrid(
             columns: [
                 GridItem(.flexible(), spacing: 7),
+                GridItem(.flexible(), spacing: 7),
                 GridItem(.flexible(), spacing: 7)
             ],
             spacing: 7
@@ -909,7 +1037,8 @@ private struct OverviewGridView: View {
             ForEach(WidgetProvider.allCases) { provider in
                 OverviewCard(
                     provider: provider,
-                    data: entry.snapshot.data(for: provider),
+                    data: entry.data(for: provider),
+                    caption: entry.age(of: provider),
                     isPreferred: provider == entry.snapshot.preferredProvider
                 )
             }
@@ -921,12 +1050,15 @@ private struct OverviewGridView: View {
 private struct OverviewCard: View {
     let provider: WidgetProvider
     let data: WidgetSnapshotProvider?
+    let caption: String?
     let isPreferred: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            WidgetHeader(provider: provider, compact: true)
-            if let data {
+            WidgetHeader(provider: provider, caption: caption, compact: true)
+            if data?.metrics.isEmpty == true, provider.comesFromT3Code {
+                UnknownProviderUsage(compact: true)
+            } else if let data {
                 MetricCapsule(
                     metrics: WidgetMetricSelection.topMetrics(for: provider, in: data),
                     compact: true
@@ -939,7 +1071,7 @@ private struct OverviewCard: View {
             }
         }
         .padding(7)
-        .frame(maxWidth: .infinity, minHeight: 66, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 63, alignment: .topLeading)
         .background(
             isPreferred ? Color.accentColor.opacity(0.11) : Color.primary.opacity(0.045),
             in: RoundedRectangle(cornerRadius: 9)
@@ -1013,7 +1145,7 @@ private struct ProviderDetailGridWidget: Widget {
             ProviderDetailGridView(entry: entry)
         }
         .configurationDisplayName("Provider Detail Grid")
-        .description("A 2×2 grid using each provider’s detail visualization.")
+        .description("Every provider, each with its detail visualization.")
         .supportedFamilies([.systemLarge])
         .contentMarginsDisabled()
     }

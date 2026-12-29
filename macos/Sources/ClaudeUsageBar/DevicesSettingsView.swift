@@ -165,16 +165,7 @@ struct DevicesSettingsView: View {
                     forKey: UsagePresentationDefaults.fillModeKey
                 ) ?? UsagePresentationDefaults.fillMode.rawValue
             ),
-            notifications: DeviceSyncNotifications(
-                claudeSession: notificationService.claudeSessionThreshold,
-                claudeSevenDay: notificationService.claudeSevenDayThreshold,
-                claudeFable: notificationService.claudeFableThreshold,
-                openAIWeekly: notificationService.openAIWeeklyThreshold,
-                openAIResetCredits: notificationService.openAIResetCreditsThreshold,
-                cursorAPI: notificationService.cursorAPIThreshold,
-                cursorAuto: notificationService.cursorAutoThreshold,
-                cursorCredit: notificationService.cursorCreditThreshold
-            )
+            notifications: DeviceSyncNotifications(notificationService)
         )
         deviceSyncManager.queueSync(payload, for: device)
     }
@@ -398,16 +389,7 @@ private struct AddDeviceSheet: View {
                     )
                     : nil,
                 notifications: syncNotifications
-                    ? DeviceSyncNotifications(
-                        claudeSession: notificationService.claudeSessionThreshold,
-                        claudeSevenDay: notificationService.claudeSevenDayThreshold,
-                        claudeFable: notificationService.claudeFableThreshold,
-                        openAIWeekly: notificationService.openAIWeeklyThreshold,
-                        openAIResetCredits: notificationService.openAIResetCreditsThreshold,
-                        cursorAPI: notificationService.cursorAPIThreshold,
-                        cursorAuto: notificationService.cursorAutoThreshold,
-                        cursorCredit: notificationService.cursorCreditThreshold
-                    )
+                    ? DeviceSyncNotifications(notificationService)
                     : nil
             )
             let pairing = try deviceSyncManager.beginPairing(payload: payload)
@@ -459,5 +441,24 @@ private enum QRCodeRenderer {
             throw DeviceSyncError.codeTooLarge
         }
         return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+    }
+}
+
+extension DeviceSyncNotifications {
+    @MainActor
+    init(_ service: NotificationService) {
+        let thresholds = service.t3CodeThresholds
+        self.init(
+            claudeSession: service.claudeSessionThreshold,
+            claudeSevenDay: service.claudeSevenDayThreshold,
+            claudeFable: service.claudeFableThreshold,
+            openAIWeekly: service.openAIWeeklyThreshold,
+            openAIResetCredits: service.openAIResetCreditsThreshold,
+            grokWeekly: thresholds["grok.weekly"] ?? 0,
+            antigravityGeminiSession: thresholds["antigravity.gemini-5h"] ?? 0,
+            antigravityGeminiWeekly: thresholds["antigravity.gemini-weekly"] ?? 0,
+            antigravityClaudeGPTSession: thresholds["antigravity.3p-5h"] ?? 0,
+            antigravityClaudeGPTWeekly: thresholds["antigravity.3p-weekly"] ?? 0
+        )
     }
 }

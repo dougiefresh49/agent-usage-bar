@@ -1,6 +1,13 @@
 package com.agentusagebar.android.data.model
 
+import com.agentusagebar.android.data.credentials.SettingsStore
+import com.agentusagebar.android.data.credentials.SettingsStore.Companion.applySync
+import com.agentusagebar.android.data.sync.DeviceSyncAppearance
+import com.agentusagebar.android.data.sync.DeviceSyncPayload
+import androidx.datastore.preferences.core.mutablePreferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class UsageMetricPreferencesTest {
@@ -14,10 +21,8 @@ class UsageMetricPreferencesTest {
             "https://chatgpt.com/#settings/Usage",
             UsageProvider.OPENAI.usagePageUrl,
         )
-        assertEquals(
-            "https://cursor.com/dashboard/spending",
-            UsageProvider.CURSOR.usagePageUrl,
-        )
+        assertNull(UsageProvider.GROK.usagePageUrl)
+        assertNull(UsageProvider.ANTIGRAVITY.usagePageUrl)
         assertEquals(
             "https://elevenlabs.io/app/subscription/",
             UsageProvider.ELEVENLABS.usagePageUrl,
@@ -27,22 +32,22 @@ class UsageMetricPreferencesTest {
     @Test
     fun resolvesStoredPairInPreferenceOrder() {
         val metrics = listOf(
-            UsageMetric(UsageMetricPreferences.CURSOR_MODELS, "First-Party Models"),
-            UsageMetric(UsageMetricPreferences.CURSOR_API, "API"),
-            UsageMetric(UsageMetricPreferences.CURSOR_GROK_BOT, "Grok Bot"),
+            UsageMetric(UsageMetricPreferences.ANTIGRAVITY_GEMINI_FIVE_HOUR, "Gemini (5 hour)"),
+            UsageMetric(UsageMetricPreferences.ANTIGRAVITY_GEMINI_WEEKLY, "Gemini (7 day)"),
+            UsageMetric(UsageMetricPreferences.ANTIGRAVITY_CLAUDE_GPT_WEEKLY, "Claude and GPT (7 day)"),
         )
 
         val resolved = UsageMetricPreferences.resolvedPair(
-            provider = UsageProvider.CURSOR,
-            primaryID = UsageMetricPreferences.CURSOR_GROK_BOT,
-            secondaryID = UsageMetricPreferences.CURSOR_MODELS,
+            provider = UsageProvider.ANTIGRAVITY,
+            primaryID = UsageMetricPreferences.ANTIGRAVITY_CLAUDE_GPT_WEEKLY,
+            secondaryID = UsageMetricPreferences.ANTIGRAVITY_GEMINI_FIVE_HOUR,
             available = metrics,
         )
 
         assertEquals(
             listOf(
-                UsageMetricPreferences.CURSOR_GROK_BOT,
-                UsageMetricPreferences.CURSOR_MODELS,
+                UsageMetricPreferences.ANTIGRAVITY_CLAUDE_GPT_WEEKLY,
+                UsageMetricPreferences.ANTIGRAVITY_GEMINI_FIVE_HOUR,
             ),
             resolved.map { it.id },
         )
@@ -138,4 +143,102 @@ class UsageMetricPreferencesTest {
             resolved.map { it.id },
         )
     }
+
+    @Test
+    fun providersKeepTheirDisplayOrder() {
+        assertEquals(
+            listOf("CLAUDE", "OPENAI", "GROK", "ANTIGRAVITY", "ELEVENLABS"),
+            UsageProvider.entries.map { it.name },
+        )
+    }
+
+    @Test
+    fun grokBuildResolvesToItsOneMetricWithoutASecondary() {
+        val (primaryID, secondaryID) = UsageMetricPreferences.defaults(UsageProvider.GROK)
+        val options = UsageMetricPreferences.options(UsageProvider.GROK, available = emptyList())
+
+        val resolved = UsageMetricPreferences.resolvedPair(
+            provider = UsageProvider.GROK,
+            primaryID = primaryID,
+            secondaryID = secondaryID,
+            available = options,
+        )
+
+        assertEquals(listOf(UsageMetricPreferences.GROK_WEEKLY), resolved.map { it.id })
+    }
+
+    @Test
+    fun savedCursorPreferenceFallsBackToClaudeAndItsDefaults() {
+        val settings = SettingsStore.appSettings(
+            mutablePreferencesOf(
+                stringPreferencesKey("widget_provider") to "CURSOR",
+                stringPreferencesKey("primary_metric") to "cursor.models",
+                stringPreferencesKey("secondary_metric") to "cursor.api",
+            ),
+        )
+
+        assertEquals(UsageProvider.CLAUDE, settings.widgetProvider)
+        assertEquals(UsageMetricPreferences.CLAUDE_FIVE_HOUR, settings.primaryMetric)
+        assertEquals(UsageMetricPreferences.CLAUDE_SEVEN_DAY, settings.secondaryMetric)
+        assertEquals(
+            UsageMetricPreferences.CLAUDE_FIVE_HOUR,
+            settings.claudeWidgetOrbitCenterMetric,
+        )
+    }
+
+    @Test
+    fun syncedCursorPreferenceKeepsThePhonesOwnChoice() {
+        val prefs = mutablePreferencesOf(
+            stringPreferencesKey("widget_provider") to "OPENAI",
+            stringPreferencesKey("primary_metric") to UsageMetricPreferences.OPENAI_SECONDARY,
+            stringPreferencesKey("secondary_metric") to UsageMetricPreferences.OPENAI_PRIMARY,
+        )
+        prefs.applySync(appearanceSync("cursor", "cursor.total", "cursor.models"))
+        val settings = SettingsStore.appSettings(prefs)
+
+        assertEquals(UsageProvider.OPENAI, settings.widgetProvider)
+        assertEquals(UsageMetricPreferences.OPENAI_SECONDARY, settings.primaryMetric)
+        assertEquals(UsageMetricPreferences.OPENAI_PRIMARY, settings.secondaryMetric)
+    }
+
+    @Test
+    fun syncedGrokBuildAndAntigravityPreferencesApply() {
+        val prefs = mutablePreferencesOf(
+            stringPreferencesKey("secondary_metric") to UsageMetricPreferences.CLAUDE_SEVEN_DAY,
+        )
+        prefs.applySync(appearanceSync("grok", UsageMetricPreferences.GROK_WEEKLY, ""))
+        val grok = SettingsStore.appSettings(prefs)
+        assertEquals(UsageProvider.GROK, grok.widgetProvider)
+        assertEquals(UsageMetricPreferences.GROK_WEEKLY, grok.primaryMetric)
+        assertEquals("", grok.secondaryMetric)
+
+        prefs.applySync(
+            appearanceSync(
+                "antigravity",
+                UsageMetricPreferences.ANTIGRAVITY_CLAUDE_GPT_FIVE_HOUR,
+                UsageMetricPreferences.ANTIGRAVITY_CLAUDE_GPT_WEEKLY,
+            ),
+        )
+        val antigravity = SettingsStore.appSettings(prefs)
+        assertEquals(UsageProvider.ANTIGRAVITY, antigravity.widgetProvider)
+        assertEquals(
+            UsageMetricPreferences.ANTIGRAVITY_CLAUDE_GPT_FIVE_HOUR,
+            antigravity.primaryMetric,
+        )
+    }
+
+    private fun appearanceSync(provider: String, primary: String, secondary: String) =
+        DeviceSyncPayload(
+            version = 2,
+            issuedAtEpochSeconds = 100,
+            expiresAtEpochSeconds = 300,
+            appearance = DeviceSyncAppearance(
+                preferredProvider = provider,
+                menuBarStyle = "bars",
+                primaryMetric = primary,
+                secondaryMetric = secondary,
+                detailStyle = "orbit",
+                textSize = "comfortable",
+            ),
+        )
 }

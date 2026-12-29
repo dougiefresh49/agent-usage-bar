@@ -5,19 +5,17 @@ import XCTest
 final class UsagePresentationTests: XCTestCase {
     func testProviderUsagePageURLs() {
         XCTAssertEqual(
-            UsageProvider.claude.usagePageURL.absoluteString,
+            UsageProvider.claude.usagePageURL?.absoluteString,
             "https://claude.ai/new#settings/usage"
         )
         XCTAssertEqual(
-            UsageProvider.openAI.usagePageURL.absoluteString,
+            UsageProvider.openAI.usagePageURL?.absoluteString,
             "https://chatgpt.com/#settings/Usage"
         )
+        XCTAssertNil(UsageProvider.grok.usagePageURL)
+        XCTAssertNil(UsageProvider.antigravity.usagePageURL)
         XCTAssertEqual(
-            UsageProvider.cursor.usagePageURL.absoluteString,
-            "https://cursor.com/dashboard/spending"
-        )
-        XCTAssertEqual(
-            UsageProvider.elevenLabs.usagePageURL.absoluteString,
+            UsageProvider.elevenLabs.usagePageURL?.absoluteString,
             "https://elevenlabs.io/app/subscription/"
         )
     }
@@ -182,18 +180,18 @@ final class UsagePresentationTests: XCTestCase {
 
     func testResolvedPairFallsBackToProviderDefaultsWithoutDuplicates() {
         let primary = percentageMetric(
-            id: UsagePresentationMetrics.cursorModelsID,
-            label: "Models",
+            id: "antigravity.gemini-5h",
+            label: "Gemini (5 hour)",
             value: 12
         )
         let secondary = percentageMetric(
-            id: UsagePresentationMetrics.cursorAPIID,
-            label: "API",
+            id: "antigravity.gemini-weekly",
+            label: "Gemini (7 day)",
             value: 6
         )
 
         let pair = UsagePresentationMetrics.resolvedPair(
-            provider: .cursor,
+            provider: .antigravity,
             primaryID: "missing",
             secondaryID: "missing",
             available: [primary, secondary]
@@ -526,55 +524,7 @@ final class UsagePresentationTests: XCTestCase {
         XCTAssertNil(noDuration.paceHelpText(now: now))
     }
 
-    func testCursorAndElevenLabsMetricsHaveNoGeometry() throws {
-        let grokBot = CursorGrokBotUsageResponse(
-            currentPeriodStart: "2026-09-09T18:11:18.164Z",
-            nextResetTimestampUtc: "2026-09-16T18:11:18.164Z",
-            usagePercent: 0.059292,
-            hasAvailableUsage: true,
-            hasNonZeroIncludedLimit: true,
-            grokPlanLabel: "Grok Bot Plan"
-        )
-        let cursor = UsagePresentationMetrics.cursorMetrics(
-            CursorUsageResponse(
-                billingCycleStart: nil,
-                billingCycleEnd: "1790439879000",
-                planUsage: CursorPlanUsage(
-                    totalSpend: nil,
-                    includedSpend: nil,
-                    bonusSpend: nil,
-                    limit: nil,
-                    remainingBonus: nil,
-                    bonusTooltip: nil,
-                    autoPercentUsed: 12,
-                    apiPercentUsed: 6,
-                    totalPercentUsed: 18
-                ),
-                spendLimitUsage: nil,
-                displayMessage: nil,
-                autoModelSelectedDisplayMessage: nil,
-                namedModelSelectedDisplayMessage: nil
-            ),
-            grokBot: grokBot
-        )
-        let models = try XCTUnwrap(cursor.first { $0.id == UsagePresentationMetrics.cursorModelsID })
-        let api = try XCTUnwrap(cursor.first { $0.id == UsagePresentationMetrics.cursorAPIID })
-        let grok = try XCTUnwrap(cursor.first { $0.id == UsagePresentationMetrics.cursorGrokBotID })
-        XCTAssertNil(models.geometry)
-        XCTAssertNil(api.geometry)
-        XCTAssertTrue([models, api].allSatisfy { $0.paceSystemImage() == nil })
-        XCTAssertTrue([models, api].allSatisfy { $0.paceHelpText() == nil })
-        XCTAssertTrue([models, api].allSatisfy { $0.restoresLine() == nil })
-        XCTAssertEqual(models.headlineText(mode: .drain), "88% left")
-        XCTAssertEqual(models.headlineText(mode: .fill), "12% used")
-        XCTAssertEqual(models.valueText, "12%")
-
-        XCTAssertEqual(grok.geometry?.usedPercent, 0.059292)
-        XCTAssertEqual(grok.geometry?.resetsAt, grokBot.nextResetDate)
-        XCTAssertEqual(grok.geometry?.duration, 7 * 24 * 60 * 60)
-        XCTAssertEqual(grok.resetDate, grokBot.nextResetDate)
-        XCTAssertEqual(grok.kind, .percentage(0.059292))
-
+    func testElevenLabsMetricsHaveNoGeometry() throws {
         let eleven = UsagePresentationMetrics.elevenLabsMetrics(
             ElevenLabsSubscriptionResponse(
                 tier: "creator",
@@ -696,21 +646,6 @@ final class UsagePresentationTests: XCTestCase {
         let creditsMetric = elevenLabs.first { $0.id == UsagePresentationMetrics.elevenLabsCreditsID }
         XCTAssertEqual(creditsMetric?.label(mode: .drain), "Credits")
         XCTAssertEqual(creditsMetric?.shortLabel(mode: .drain), "Credits")
-
-        let cursor = UsagePresentationMetrics.cursorMetrics(
-            nil,
-            grokBot: CursorGrokBotUsageResponse(
-                currentPeriodStart: "2026-09-09T18:11:18.164Z",
-                nextResetTimestampUtc: "2026-09-16T18:11:18.164Z",
-                usagePercent: 0.059292,
-                hasAvailableUsage: true,
-                hasNonZeroIncludedLimit: true,
-                grokPlanLabel: "Grok Bot Plan"
-            )
-        )
-        let grok = cursor.first { $0.id == UsagePresentationMetrics.cursorGrokBotID }
-        XCTAssertEqual(grok?.label(mode: .fill), "Grok Bot")
-        XCTAssertEqual(grok?.label(mode: .drain), "Grok Bot")
     }
 
     func testRemainingHeadlineAndRestoresLineForFixedNow() {
@@ -856,58 +791,6 @@ final class UsagePresentationTests: XCTestCase {
         // Source lines depend only on the credential source, not on usage success.
         XCTAssertNotNil(UsageDetailRows.codexSourceLine(source: .pasted, tokenExpiry: nil, now: now))
         XCTAssertNil(UsageDetailRows.codexPlanLine(planType: nil))
-    }
-
-    func testCursorPlanSpendAndSourceLines() throws {
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
-        let renewsAt = now.addingTimeInterval(12 * 86_400 + 7 * 3_600)
-        let planInfo = try JSONDecoder().decode(
-            CursorPlanInfoResponse.self,
-            from: Data(
-                #"{"planInfo":{"planName":"Pro","includedAmountCents":2000,"price":"$20/mo","billingCycleEnd":"\#(Int(renewsAt.timeIntervalSince1970 * 1_000))","planOwner":"PLAN_OWNER_STRIPE"}}"#.utf8
-            )
-        )
-        let usage = try JSONDecoder().decode(
-            CursorUsageResponse.self,
-            from: Data(#"{"planUsage":{"totalPercentUsed":20.3}}"#.utf8)
-        )
-
-        XCTAssertEqual(
-            UsageDetailRows.cursorPlanLine(planInfo.planInfo, now: now),
-            "Pro · $20/mo · renews in 12d"
-        )
-        XCTAssertEqual(
-            UsageDetailRows.cursorSpendLine(planUsage: usage.planUsage, includedAmountCents: 2000),
-            "used $4.06 of $20.00"
-        )
-        XCTAssertNil(UsageDetailRows.cursorSpendLine(planUsage: usage.planUsage, includedAmountCents: nil))
-        XCTAssertNil(UsageDetailRows.cursorSpendLine(planUsage: nil, includedAmountCents: 2000))
-        XCTAssertNil(UsageDetailRows.cursorPlanLine(nil, now: now))
-
-        let renewed = CursorPlanInfo(
-            planName: "Pro",
-            includedAmountCents: nil,
-            price: nil,
-            billingCycleEnd: "\(Int(now.addingTimeInterval(-2 * 86_400).timeIntervalSince1970 * 1_000))",
-            planOwner: nil
-        )
-        XCTAssertEqual(UsageDetailRows.cursorPlanLine(renewed, now: now), "Pro · renewed 2d ago")
-
-        XCTAssertEqual(
-            UsageDetailRows.cursorSourceLine(
-                source: .cursorCLI,
-                tokenExpiry: now.addingTimeInterval(9 * 86_400 + 60),
-                now: now
-            ),
-            "Source: Cursor CLI login · expires in 9d"
-        )
-        XCTAssertEqual(
-            UsageDetailRows.cursorSourceLine(source: .pasted, tokenExpiry: nil, now: now),
-            "Source: pasted cookie"
-        )
-        XCTAssertNil(UsageDetailRows.cursorSourceLine(source: .none, tokenExpiry: nil, now: now))
-        // Source lines depend only on the credential source, not on usage success.
-        XCTAssertNotNil(UsageDetailRows.cursorSourceLine(source: .cursorCLI, tokenExpiry: nil, now: now))
     }
 
     func testClaudePlanLineJoinsTierAndStatus() {

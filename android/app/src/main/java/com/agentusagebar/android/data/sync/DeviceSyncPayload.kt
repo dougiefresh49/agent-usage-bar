@@ -50,28 +50,27 @@ data class DeviceSyncNotifications(
     val claudeFable: Int,
     val openAIWeekly: Int,
     val openAIResetCredits: Int,
-    val cursorAPI: Int,
-    val cursorAuto: Int,
-    val cursorCredit: Int,
+    // Defaulted because a Mac on an older version does not send these.
+    val grokWeekly: Int = 0,
+    val antigravityGeminiSession: Int = 0,
+    val antigravityGeminiWeekly: Int = 0,
+    val antigravityClaudeGPTSession: Int = 0,
+    val antigravityClaudeGPTWeekly: Int = 0,
 )
 
 @Serializable
 data class DeviceSyncConnections(
     val openAISessionToken: String? = null,
-    val cursorSessionToken: String? = null,
     val elevenLabsAPIKey: String? = null,
     val codexAccessToken: String? = null,
     val codexAccountId: String? = null,
-    val cursorAccessToken: String? = null,
 ) {
     val count: Int
         get() = listOf(
             openAISessionToken,
-            cursorSessionToken,
             elevenLabsAPIKey,
             codexAccessToken,
             codexAccountId,
-            cursorAccessToken,
         ).count { !it.isNullOrBlank() }
 }
 

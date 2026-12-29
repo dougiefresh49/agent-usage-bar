@@ -5,32 +5,6 @@ import kotlinx.serialization.Serializable
 import kotlin.math.roundToInt
 
 @Serializable
-data class CursorPlanInfoResponse(
-    val planInfo: CursorPlanInfo? = null,
-    val nextUpgrade: CursorPlanNextUpgrade? = null,
-)
-
-@Serializable
-data class CursorPlanInfo(
-    val planName: String? = null,
-    val includedAmountCents: Int? = null,
-    val usedAmountCents: Int? = null,
-    val price: String? = null,
-    /** Epoch milliseconds as a string, matching the Connect-RPC payload. */
-    val billingCycleEnd: String? = null,
-    val planOwner: String? = null,
-)
-
-@Serializable
-data class CursorPlanNextUpgrade(
-    val tier: String? = null,
-    val name: String? = null,
-    val includedAmountCents: Int? = null,
-    val price: String? = null,
-    val description: String? = null,
-)
-
-@Serializable
 data class ClaudeProfileResponse(
     val account: ClaudeProfileAccount? = null,
     val organization: ClaudeProfileOrganization? = null,
@@ -87,11 +61,15 @@ data class ClaudeProfileOrganization(
 enum class UsageProvider(
     val displayName: String,
     val shortName: String,
-    val usagePageUrl: String,
+    /** Null when the provider has no verified public usage page. */
+    val usagePageUrl: String?,
+    /** The Mac reads this provider from T3 Code's saved usage, so its numbers can be old. */
+    val readsFromT3Code: Boolean = false,
 ) {
     CLAUDE("Claude", "Claude", "https://claude.ai/new#settings/usage"),
     OPENAI("OpenAI / Codex", "Codex", "https://chatgpt.com/#settings/Usage"),
-    CURSOR("Cursor", "Cursor", "https://cursor.com/dashboard/spending"),
+    GROK("Grok Build", "Grok", null, readsFromT3Code = true),
+    ANTIGRAVITY("Antigravity", "Antigravity", null, readsFromT3Code = true),
     ELEVENLABS("ElevenLabs", "11Labs", "https://elevenlabs.io/app/subscription/"),
 }
 
@@ -195,16 +173,20 @@ object UsageMetricPreferences {
     const val OPENAI_PRIMARY = "openai.primary"
     const val OPENAI_SECONDARY = "openai.secondary"
     const val OPENAI_RESET_CREDITS = "openai.resetCredits"
-    const val CURSOR_MODELS = "cursor.models"
-    const val CURSOR_API = "cursor.api"
-    const val CURSOR_GROK_BOT = "cursor.grokBot"
+    const val GROK_WEEKLY = "grok.weekly"
+    const val ANTIGRAVITY_GEMINI_FIVE_HOUR = "antigravity.gemini-5h"
+    const val ANTIGRAVITY_GEMINI_WEEKLY = "antigravity.gemini-weekly"
+    const val ANTIGRAVITY_CLAUDE_GPT_FIVE_HOUR = "antigravity.3p-5h"
+    const val ANTIGRAVITY_CLAUDE_GPT_WEEKLY = "antigravity.3p-weekly"
     const val ELEVENLABS_CREDITS = "elevenlabs.credits"
     const val ELEVENLABS_REMAINING = "elevenlabs.remaining"
 
+    /** Default primary and secondary ids; the secondary is blank for a one-metric provider. */
     fun defaults(provider: UsageProvider): Pair<String, String> = when (provider) {
         UsageProvider.CLAUDE -> CLAUDE_FIVE_HOUR to CLAUDE_SEVEN_DAY
         UsageProvider.OPENAI -> OPENAI_PRIMARY to OPENAI_SECONDARY
-        UsageProvider.CURSOR -> CURSOR_MODELS to CURSOR_API
+        UsageProvider.GROK -> GROK_WEEKLY to ""
+        UsageProvider.ANTIGRAVITY -> ANTIGRAVITY_GEMINI_FIVE_HOUR to ANTIGRAVITY_GEMINI_WEEKLY
         UsageProvider.ELEVENLABS -> ELEVENLABS_CREDITS to ELEVENLABS_REMAINING
     }
 
@@ -222,10 +204,14 @@ object UsageMetricPreferences {
                 UsageMetric(OPENAI_SECONDARY, "Secondary Window"),
                 UsageMetric(OPENAI_RESET_CREDITS, "Reset Credits"),
             )
-            UsageProvider.CURSOR -> listOf(
-                UsageMetric(CURSOR_MODELS, "First-Party Models"),
-                UsageMetric(CURSOR_API, "API"),
-                UsageMetric(CURSOR_GROK_BOT, "Grok Bot"),
+            UsageProvider.GROK -> listOf(
+                UsageMetric(GROK_WEEKLY, "Weekly limit"),
+            )
+            UsageProvider.ANTIGRAVITY -> listOf(
+                UsageMetric(ANTIGRAVITY_GEMINI_FIVE_HOUR, "Gemini (5 hour)"),
+                UsageMetric(ANTIGRAVITY_GEMINI_WEEKLY, "Gemini (7 day)"),
+                UsageMetric(ANTIGRAVITY_CLAUDE_GPT_FIVE_HOUR, "Claude and GPT (5 hour)"),
+                UsageMetric(ANTIGRAVITY_CLAUDE_GPT_WEEKLY, "Claude and GPT (7 day)"),
             )
             UsageProvider.ELEVENLABS -> listOf(
                 UsageMetric(ELEVENLABS_CREDITS, "Credits Used"),
@@ -233,6 +219,19 @@ object UsageMetricPreferences {
             )
         }
     }
+
+    /** Compact labels for the T3 Code windows, matching the snapshot's `shortLabel`. */
+    fun t3CodeShortLabel(metricID: String): String? = when (metricID) {
+        GROK_WEEKLY, ANTIGRAVITY_GEMINI_WEEKLY -> "7d"
+        ANTIGRAVITY_GEMINI_FIVE_HOUR -> "5h"
+        ANTIGRAVITY_CLAUDE_GPT_FIVE_HOUR -> "C5h"
+        ANTIGRAVITY_CLAUDE_GPT_WEEKLY -> "C7d"
+        else -> null
+    }
+
+    /** Every metric id starts with its provider, so an id saved for another provider is stale. */
+    fun belongsTo(provider: UsageProvider, metricID: String): Boolean =
+        metricID.startsWith("${provider.name.lowercase()}.")
 
     fun resolvedPair(
         provider: UsageProvider,
@@ -311,6 +310,8 @@ data class UsageMetric(
     val resetIntervalMs: Long? = null,
     val detail: String? = null,
     val countValue: Int? = null,
+    /** Set by [ProviderUsageState.asOf]: the window reset after T3 Code last checked it. */
+    val hasReset: Boolean = false,
 ) {
     /** Fill-mode value (used percent / count). Kept so missed call sites still compile. */
     val displayValue: String
@@ -321,6 +322,7 @@ data class UsageMetric(
         if (countValue != null) {
             return "%,d".format(countValue)
         }
+        if (hasReset) return "Reset"
         val used = percentUsed ?: return "—"
         // roundToInt rounds halves up like the Mac; kotlin.math.round would round them to even.
         return when (mode) {
@@ -339,7 +341,33 @@ data class ProviderUsageState(
     val metrics: List<UsageMetric> = emptyList(),
     val error: String? = null,
     val updatedAtEpochMs: Long? = null,
-)
+) {
+    /** T3 Code has no saved usage. A plain state, never loading, a failure, or 0%. */
+    val isUnknown: Boolean
+        get() = isConfigured && provider.readsFromT3Code && metrics.isEmpty()
+
+    /**
+     * The state as it should be drawn at [nowMs]. T3 Code's numbers only move while it runs, so
+     * a window whose reset time has passed loses its percentage, countdown and pace.
+     */
+    fun asOf(nowMs: Long = System.currentTimeMillis()): ProviderUsageState {
+        if (!provider.readsFromT3Code) return this
+        return copy(
+            metrics = metrics.map { metric ->
+                if (metric.resetsAtEpochMs == null || metric.resetsAtEpochMs > nowMs) {
+                    metric
+                } else {
+                    metric.copy(
+                        percentUsed = null,
+                        resetsAtEpochMs = null,
+                        detail = "Reset since T3 Code checked",
+                        hasReset = true,
+                    )
+                }
+            },
+        )
+    }
+}
 
 data class SnapshotCreditItem(
     val id: String,
@@ -350,7 +378,6 @@ data class AppUsageSnapshot(
     val generatedAtEpochMs: Long = 0L,
     val providers: Map<UsageProvider, ProviderUsageState> = emptyMap(),
     val claudeProfile: ClaudeProfileResponse? = null,
-    val cursorPlanInfo: CursorPlanInfoResponse? = null,
     /** Codex plan type from the Mac snapshot; null when absent or not configured. */
     val openAIPlanType: String? = null,
     val openAICreditsAvailable: Int = 0,

@@ -90,47 +90,6 @@ final class SettingsViewTests: XCTestCase {
         )
     }
 
-    func testCursorCredentialStatusText() {
-        let expiry = Date().addingTimeInterval(9 * 86_400 + 60)
-        XCTAssertEqual(
-            cursorCredentialStatusText(source: .cursorCLI, expiry: expiry),
-            "Using Cursor CLI login (expires in 9d)"
-        )
-        XCTAssertEqual(
-            cursorCredentialStatusText(source: .pasted, expiry: nil),
-            "Using pasted token"
-        )
-        XCTAssertEqual(
-            cursorCredentialStatusText(source: .none, expiry: nil),
-            "Run `cursor-agent login` to connect without pasting a token."
-        )
-        let unusedPastedExpiry = Date().addingTimeInterval(3 * 86_400 + 60)
-        XCTAssertEqual(
-            cursorCredentialStatusText(
-                source: .cursorCLI,
-                expiry: unusedPastedExpiry,
-                hasStoredPastedToken: true
-            ),
-            "Using Cursor CLI login (expires in 3d). A pasted token is also stored and not in use."
-        )
-        XCTAssertEqual(
-            cursorCredentialStatusText(
-                source: .cursorCLI,
-                expiry: nil,
-                hasStoredPastedToken: true
-            ),
-            "Using Cursor CLI login. A pasted token is also stored and not in use."
-        )
-        XCTAssertEqual(
-            cursorCredentialStatusText(
-                source: .pasted,
-                expiry: nil,
-                hasStoredPastedToken: true
-            ),
-            "Using pasted token"
-        )
-    }
-
     func testClaudeCredentialStatusText() {
         let expiry = Date().addingTimeInterval(3 * 3_600 + 60)
         XCTAssertEqual(
@@ -175,11 +134,6 @@ final class SettingsViewTests: XCTestCase {
         XCTAssertEqual(openAIPastedTokenDisclosureTitle(source: .codexCLI), "Use a pasted token instead")
         XCTAssertEqual(openAIPastedTokenDisclosureTitle(source: .environment), "Use a pasted token instead")
         XCTAssertEqual(openAIPastedTokenDisclosureTitle(source: .none), "Use a pasted token")
-
-        XCTAssertEqual(cursorPastedTokenDisclosureTitle(source: .pasted), "Manage pasted token")
-        XCTAssertEqual(cursorPastedTokenDisclosureTitle(source: .cursorCLI), "Use a pasted token instead")
-        XCTAssertEqual(cursorPastedTokenDisclosureTitle(source: .environment), "Use a pasted token instead")
-        XCTAssertEqual(cursorPastedTokenDisclosureTitle(source: .none), "Use a pasted token")
     }
 
     func testUsageFillModeAppearanceDefaults() {

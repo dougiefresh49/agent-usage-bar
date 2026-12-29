@@ -3,7 +3,8 @@ import Foundation
 enum UsageProvider: String, CaseIterable, Identifiable {
     case claude
     case openAI
-    case cursor
+    case grok
+    case antigravity
     case elevenLabs
 
     var id: Self { self }
@@ -12,7 +13,8 @@ enum UsageProvider: String, CaseIterable, Identifiable {
         switch self {
         case .claude: return "Claude"
         case .openAI: return "Codex"
-        case .cursor: return "Cursor"
+        case .grok: return "Grok Build"
+        case .antigravity: return "Antigravity"
         case .elevenLabs: return "ElevenLabs"
         }
     }
@@ -21,7 +23,8 @@ enum UsageProvider: String, CaseIterable, Identifiable {
         switch self {
         case .claude: return "Claude"
         case .openAI: return "OpenAI / Codex"
-        case .cursor: return "Cursor"
+        case .grok: return "Grok Build"
+        case .antigravity: return "Antigravity"
         case .elevenLabs: return "ElevenLabs"
         }
     }
@@ -30,19 +33,21 @@ enum UsageProvider: String, CaseIterable, Identifiable {
         switch self {
         case .claude: return "sparkles"
         case .openAI: return "circle.hexagongrid"
-        case .cursor: return "cursorarrow.rays"
+        case .grok: return "hammer"
+        case .antigravity: return "atom"
         case .elevenLabs: return "waveform"
         }
     }
 
-    var usagePageURL: URL {
+    /// Nil when the provider has no web page for its usage.
+    var usagePageURL: URL? {
         switch self {
         case .claude:
             return URL(string: "https://claude.ai/new#settings/usage")!
         case .openAI:
             return URL(string: "https://chatgpt.com/#settings/Usage")!
-        case .cursor:
-            return URL(string: "https://cursor.com/dashboard/spending")!
+        case .grok, .antigravity:
+            return nil
         case .elevenLabs:
             return URL(string: "https://elevenlabs.io/app/subscription/")!
         }
@@ -155,12 +160,14 @@ struct UsagePresentationMetric: Identifiable, Equatable {
     let kind: UsageMetricKind
     let resetDate: Date?
     let resetInterval: TimeInterval?
-    /// Pace inputs for Claude, Codex, and Cursor Grok Bot windows. Other Cursor metrics and ElevenLabs stay nil.
+    /// Pace inputs for Claude, Codex, Grok Build, and Antigravity windows. ElevenLabs stays nil.
     let geometry: UsageWindowGeometry?
     /// Popover labels for drain mode when the default label names the used share
     /// ("Credits Used"); nil keeps `label` and `shortLabel` in both modes.
     let drainLabel: String?
     let drainShortLabel: String?
+    /// Shown under the value when it needs explaining, such as why there is no percent.
+    let note: String?
 
     init(
         id: String,
@@ -171,7 +178,8 @@ struct UsagePresentationMetric: Identifiable, Equatable {
         resetInterval: TimeInterval?,
         geometry: UsageWindowGeometry? = nil,
         drainLabel: String? = nil,
-        drainShortLabel: String? = nil
+        drainShortLabel: String? = nil,
+        note: String? = nil
     ) {
         self.id = id
         self.label = label
@@ -182,6 +190,7 @@ struct UsagePresentationMetric: Identifiable, Equatable {
         self.geometry = geometry
         self.drainLabel = drainLabel
         self.drainShortLabel = drainShortLabel
+        self.note = note
     }
 
     /// Popover label for the mode; the menu bar and widgets keep `label`.
@@ -305,7 +314,7 @@ struct UsagePresentationMetric: Identifiable, Equatable {
         return UsagePace.elapsedShare(geometry, now: now)
     }
 
-    /// Relative "Resets …" fallback when there is no pace geometry (Cursor, ElevenLabs, and similar).
+    /// Relative "Resets …" fallback when there is no pace geometry (ElevenLabs and similar).
     var showsLegacyResetLine: Bool {
         geometry == nil
     }
@@ -343,7 +352,7 @@ struct UsagePresentationMetric: Identifiable, Equatable {
             }
             return parts.joined(separator: ", ")
         }
-        return accessibilityValue
+        return note ?? accessibilityValue
     }
 }
 
@@ -357,9 +366,6 @@ enum UsagePresentationMetrics {
     static let openAIPrimaryID = "openai.primary"
     static let openAISecondaryID = "openai.secondary"
     static let openAIResetCreditsID = "openai.resetCredits"
-    static let cursorModelsID = "cursor.models"
-    static let cursorAPIID = "cursor.api"
-    static let cursorGrokBotID = "cursor.grokBot"
     static let elevenLabsCreditsID = "elevenlabs.credits"
     static let elevenLabsRemainingID = "elevenlabs.remaining"
 
@@ -376,11 +382,10 @@ enum UsagePresentationMetrics {
                 usage: connectedService.openAIUsage,
                 resetCredits: connectedService.openAIResetCredits
             )
-        case .cursor:
-            return cursorMetrics(
-                connectedService.cursorUsage,
-                grokBot: connectedService.cursorGrokBotUsage
-            )
+        case .grok:
+            return t3CodeMetrics(.grok, usage: connectedService.t3CodeUsage[.grok])
+        case .antigravity:
+            return t3CodeMetrics(.antigravity, usage: connectedService.t3CodeUsage[.antigravity])
         case .elevenLabs:
             return elevenLabsMetrics(connectedService.elevenLabsUsage)
         }
@@ -396,8 +401,8 @@ enum UsagePresentationMetrics {
             preferred = [claudeFiveHourID, claudeSevenDayID]
         case .openAI:
             preferred = [openAIPrimaryID, openAISecondaryID, openAIResetCreditsID]
-        case .cursor:
-            preferred = [cursorModelsID, cursorAPIID, cursorGrokBotID]
+        case .grok, .antigravity:
+            preferred = [] // Already in display order.
         case .elevenLabs:
             preferred = [elevenLabsCreditsID, elevenLabsRemainingID]
         }
@@ -451,11 +456,8 @@ enum UsagePresentationMetrics {
                 secondary: metrics.first(where: { $0.id == openAISecondaryID })
                     ?? metrics.first(where: { $0.id == openAIResetCreditsID })
             )
-        case .cursor:
-            return compactPair(
-                primary: metrics.first(where: { $0.id == cursorModelsID }),
-                secondary: metrics.first(where: { $0.id == cursorAPIID })
-            )
+        case .grok, .antigravity:
+            return Array(metrics.prefix(2))
         case .elevenLabs:
             return compactPair(
                 primary: metrics.first(where: { $0.id == elevenLabsCreditsID }),
@@ -674,48 +676,35 @@ enum UsagePresentationMetrics {
         }
     }
 
-    static func cursorMetrics(
-        _ usage: CursorUsageResponse?,
-        grokBot: CursorGrokBotUsageResponse? = nil
+    static func t3CodeMetrics(
+        _ source: T3CodeProvider,
+        usage: T3CodeUsage?,
+        now: Date = Date()
     ) -> [UsagePresentationMetric] {
-        let resetDate = usage?.billingCycleEndDate
-        let interval: TimeInterval = 30 * 24 * 60 * 60
-        // Models and API have no window duration from the API. Grok Bot does.
-        var metrics = [
-            UsagePresentationMetric(
-                id: cursorModelsID,
-                label: "First-Party Models",
-                shortLabel: "M",
-                kind: .percentage(usage?.planUsage?.autoPercentUsed),
-                resetDate: resetDate,
-                resetInterval: interval,
-                geometry: nil
-            ),
-            UsagePresentationMetric(
-                id: cursorAPIID,
-                label: "API",
-                shortLabel: "API",
-                kind: .percentage(usage?.planUsage?.apiPercentUsed),
-                resetDate: resetDate,
-                resetInterval: interval,
-                geometry: nil
-            ),
-        ]
-        // Only with a reported percent, matching the snapshot writer, so the popover and the phone agree.
-        if let grokBot, grokBot.usagePercent != nil {
-            metrics.append(
-                percentageMetric(
-                    id: cursorGrokBotID,
-                    label: "Grok Bot",
-                    shortLabel: "Grok",
-                    percent: grokBot.usagePercent,
-                    resetDate: grokBot.nextResetDate,
-                    resetInterval: 7 * 24 * 60 * 60,
-                    geometryDuration: grokBot.windowDuration
+        guard case .known(_, let windows)? = usage else { return [] }
+        return windows.map { window in
+            let id = source.metricID(window.info)
+            guard let percent = window.currentPercent(now: now) else {
+                return UsagePresentationMetric(
+                    id: id,
+                    label: window.info.label,
+                    shortLabel: window.info.shortLabel,
+                    kind: .percentage(nil),
+                    resetDate: nil,
+                    resetInterval: nil,
+                    note: "Reset since T3 Code checked"
                 )
+            }
+            return percentageMetric(
+                id: id,
+                label: window.info.label,
+                shortLabel: window.info.shortLabel,
+                percent: percent,
+                resetDate: window.resetsAt,
+                resetInterval: window.duration,
+                geometryDuration: window.duration
             )
         }
-        return metrics
     }
 
     static func elevenLabsMetrics(
@@ -857,49 +846,15 @@ enum UsageDetailRows {
         }
     }
 
-    /// "Source: Cursor CLI login · expires in 9d" or "Source: pasted cookie". Never carries the cookie.
-    static func cursorSourceLine(
-        source: CursorCredentialSource,
-        tokenExpiry: Date?,
-        now: Date = Date()
-    ) -> String? {
-        switch source {
-        case .none: return nil
-        case .pasted: return "Source: pasted cookie"
-        case .environment: return "Source: environment variable"
-        case .cursorCLI: return sourceLine("Cursor CLI login", expiry: tokenExpiry, now: now)
-        }
+    /// "Checked 12m ago by T3 Code". The number is only as fresh as T3 Code's last check.
+    static func t3CodeCheckedLine(checkedAt: Date, now: Date = Date()) -> String {
+        "Checked \(t3CodeAge(checkedAt: checkedAt, now: now)) by T3 Code"
     }
 
-    /// "Pro · $20/mo · renews in 12d"; parts drop out as their fields are absent.
-    static func cursorPlanLine(_ planInfo: CursorPlanInfo?, now: Date = Date()) -> String? {
-        guard let planInfo else { return nil }
-        var parts: [String] = []
-        if let name = planInfo.planName, !name.isEmpty {
-            parts.append(name)
-        }
-        if let price = planInfo.price, !price.isEmpty {
-            parts.append(price)
-        }
-        if let raw = planInfo.billingCycleEnd, let milliseconds = Double(raw) {
-            let renewsAt = Date(timeIntervalSince1970: milliseconds / 1_000)
-            let delta = renewsAt.timeIntervalSince(now)
-            parts.append(
-                delta >= 0
-                    ? "renews in \(coarseDuration(delta))"
-                    : "renewed \(coarseDuration(-delta)) ago"
-            )
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    /// "used $4.06 of $20.00": the plan's included amount times the total percent used (same math as Android).
-    static func cursorSpendLine(planUsage: CursorPlanUsage?, includedAmountCents: Int?) -> String? {
-        guard let cents = includedAmountCents, cents >= 0,
-              let percent = planUsage?.totalPercentUsed else { return nil }
-        let limit = Double(cents) / 100
-        let used = limit * (percent / 100)
-        return "used \(ExtraUsage.formatUSD(used)) of \(ExtraUsage.formatUSD(limit))"
+    /// "12m ago", or "just now" under a minute.
+    static func t3CodeAge(checkedAt: Date, now: Date = Date()) -> String {
+        let age = now.timeIntervalSince(checkedAt)
+        return age < 60 ? "just now" : "\(coarseDuration(age)) ago"
     }
 
     /// "Max 20x · active"; nil when both parts are blank.

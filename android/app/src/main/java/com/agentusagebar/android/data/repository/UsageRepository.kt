@@ -255,9 +255,16 @@ class UsageRepository(
     suspend fun setClaudeFableThreshold(value: Int) = settingsStore.setClaudeFableThreshold(value)
     suspend fun setOpenAIWeeklyThreshold(value: Int) = settingsStore.setOpenAIWeeklyThreshold(value)
     suspend fun setOpenAIResetCreditsThreshold(value: Int) = settingsStore.setOpenAIResetCreditsThreshold(value)
-    suspend fun setCursorAPIThreshold(value: Int) = settingsStore.setCursorAPIThreshold(value)
-    suspend fun setCursorAutoThreshold(value: Int) = settingsStore.setCursorAutoThreshold(value)
-    suspend fun setCursorCreditThreshold(value: Int) = settingsStore.setCursorCreditThreshold(value)
+    suspend fun setGrokWeeklyThreshold(value: Int) =
+        settingsStore.setGrokWeeklyThreshold(value)
+    suspend fun setAntigravityGeminiSessionThreshold(value: Int) =
+        settingsStore.setAntigravityGeminiSessionThreshold(value)
+    suspend fun setAntigravityGeminiWeeklyThreshold(value: Int) =
+        settingsStore.setAntigravityGeminiWeeklyThreshold(value)
+    suspend fun setAntigravityClaudeGPTSessionThreshold(value: Int) =
+        settingsStore.setAntigravityClaudeGPTSessionThreshold(value)
+    suspend fun setAntigravityClaudeGPTWeeklyThreshold(value: Int) =
+        settingsStore.setAntigravityClaudeGPTWeeklyThreshold(value)
 
     suspend fun refreshAll() = withContext(Dispatchers.IO) {
         refreshMutex.withLock {
@@ -292,6 +299,8 @@ class UsageRepository(
                         macUnreachable = true,
                         pairedDesktopCount = devices.size,
                     )
+                    // Redraw so ages move on and windows that have since reset stop showing usage.
+                    publishWidgets()
                     return@withLock
                 }
                 successes.forEach { pull ->

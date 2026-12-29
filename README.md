@@ -4,7 +4,7 @@
 
 # Agent Usage Bar
 
-Keep Claude, OpenAI/Codex, Cursor, and ElevenLabs subscription usage visible from one small macOS menu-bar app.
+Keep Claude, OpenAI/Codex, Grok Build, Antigravity, and ElevenLabs subscription usage visible from one small macOS menu-bar app.
 
 Now it's just a glimpse away — always sitting at the top of your screen.
 
@@ -33,7 +33,7 @@ A tiny macOS menu bar app that shows your AI subscription usage at a glance. Cli
 - Menu bar icon with a mini dual-bar showing 5-hour and 7-day utilization
 - Claude 5-hour, 7-day, extra usage, and dynamic per-model limits such as Fable
 - OpenAI/Codex usage windows, reset timers, and available reset-credit announcements
-- Cursor first-party/API usage, weekly Grok Bot window, on-demand spend, and billing-cycle reset
+- Grok Build weekly limit and Google Antigravity 5-hour and 7-day limits, read from [T3 Code](https://t3.codes)
 - ElevenLabs credit balance, plan details, and next billing reset
 - Four native macOS desktop widgets for provider details, snapshots, and grids
 - Extra usage tracking with USD currency display
@@ -41,7 +41,7 @@ A tiny macOS menu bar app that shows your AI subscription usage at a glance. Cli
 - Hover over the chart to see exact values at any point
 - Configurable polling interval (5m / 15m / 30m / 1h)
 - Built-in update checks via Sparkle
-- Claude OAuth via browser; local credential configuration for OpenAI, Cursor, and ElevenLabs
+- Claude OAuth via browser; local credential configuration for OpenAI and ElevenLabs
 - Authenticated local-device pairing and selective encrypted sync from macOS to Android
 - Minimal dependencies — SwiftUI, Swift Charts, Foundation, and Sparkle for updates
 
@@ -98,21 +98,26 @@ make install        # copy to /Applications
 4. The icon updates automatically (default: every 30 minutes)
 5. Release builds show **Check for Updates…** in the popover so you can pull newer versions without re-downloading manually
 
-### Connect OpenAI, Cursor, and ElevenLabs
+### Connect OpenAI and ElevenLabs
 
 Open **Settings…** from the popover:
 
 - **OpenAI / Codex:** paste the bearer token from the `Authorization` header of the
   ChatGPT `backend-api/wham/usage` request.
-- **Cursor:** paste the `WorkosCursorSessionToken` cookie value from `cursor.com`.
-  A copied Cookie header or cURL request also works.
 - **ElevenLabs:** paste an API key that can access the user subscription endpoint.
 
-These private dashboard endpoints use browser sessions. An OpenAI platform API key
-and a Cursor API key do not expose the subscription limits shown on their account
-dashboards. Tokens are saved only to the local credentials file with `0600`
-permissions. For development, `OPENAI_SESSION_TOKEN`, `CURSOR_SESSION_TOKEN`, and
-`ELEVENLABS_API_KEY` environment variables are also supported.
+The OpenAI endpoint uses a browser session. An OpenAI platform API key does not
+expose the subscription limits shown on the account dashboard. Tokens are saved
+only to the local credentials file with `0600` permissions. For development,
+`OPENAI_SESSION_TOKEN` and `ELEVENLABS_API_KEY` environment variables are also
+supported.
+
+### Grok Build and Antigravity
+
+There is nothing to connect. If you use T3 Code on this Mac with either provider
+signed in, the app reads the usage T3 Code saves in `~/.t3/caches/`. Those numbers
+only change while T3 Code is running, so each card says how long ago T3 Code
+checked. Without a saved number the card reads "Unknown".
 
 Click the icon anytime to see:
 
@@ -129,9 +134,9 @@ the desktop and choose **Edit Widgets**. Search for **Agent Usage Bar** to add:
 - **Provider Details** — the preferred provider's detail visualization plus
   additional stats, without the usage-history chart
 - **Provider Snapshot** — a small widget with only the top two provider stats
-- **Provider Detail Grid** — a large 2×2 grid using each provider's selected
+- **Provider Detail Grid** — a large grid of every provider in the selected
   detail visualization
-- **Usage Overview** — the compact 2×2 provider overview from the menu
+- **Usage Overview** — the compact provider overview from the menu
 
 The **Preferred Provider** and **Provider Details** choices in Settings control
 the single-provider widgets and visualization style. Widgets update after each
@@ -145,12 +150,14 @@ All data is stored locally in `~/.config/claude-usage-bar/`:
 | File                       | Purpose                                             |
 | -------------------------- | --------------------------------------------------- |
 | `credentials.json`         | Claude OAuth credentials (permissions: `0600`)      |
-| `service-credentials.json` | OpenAI, Cursor, and ElevenLabs credentials (`0600`) |
+| `service-credentials.json` | OpenAI and ElevenLabs credentials (`0600`)         |
 | `history.json`             | Usage history for the chart (30-day retention)      |
 
 History is buffered in memory and flushed to disk every 5 minutes and on app quit.
-Usage requests go directly to Anthropic, OpenAI, Cursor, and ElevenLabs; no
-credentials or usage data are sent anywhere else.
+Usage requests go directly to Anthropic, OpenAI, and ElevenLabs. Grok Build and
+Antigravity usage is read from T3 Code's files on this Mac, with no network call
+and no credentials. A paired phone can pull the usage numbers from the Mac.
+Nothing is sent anywhere else.
 
 ## Agent skill
 

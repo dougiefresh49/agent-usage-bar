@@ -12,6 +12,7 @@ class ResponsiveWidgetLayoutTest {
             widthDp = 320f,
             heightDp = 110f,
             actionsAvailable = false,
+            providerCount = 4,
         )
 
         assertEquals(ResponsiveOverviewLayout.HORIZONTAL, spec.layout)
@@ -26,6 +27,7 @@ class ResponsiveWidgetLayoutTest {
             widthDp = 70f,
             heightDp = 220f,
             actionsAvailable = false,
+            providerCount = 4,
         )
 
         assertEquals(ResponsiveOverviewLayout.VERTICAL, spec.layout)
@@ -39,6 +41,7 @@ class ResponsiveWidgetLayoutTest {
             widthDp = 300f,
             heightDp = 260f,
             actionsAvailable = false,
+            providerCount = 4,
         )
 
         assertEquals(ResponsiveOverviewLayout.GRID, spec.layout)
@@ -52,6 +55,7 @@ class ResponsiveWidgetLayoutTest {
             widthDp = 150f,
             heightDp = 210f,
             actionsAvailable = false,
+            providerCount = 4,
         )
 
         assertEquals(ResponsiveOverviewLayout.GRID, spec.layout)
@@ -61,12 +65,51 @@ class ResponsiveWidgetLayoutTest {
 
     @Test
     fun `dashboard actions appear only when a grid has enough room`() {
-        val large = responsiveOverviewSpec(300f, 280f, actionsAvailable = true)
-        val short = responsiveOverviewSpec(300f, 110f, actionsAvailable = true)
-        val narrow = responsiveOverviewSpec(90f, 280f, actionsAvailable = true)
+        val large = responsiveOverviewSpec(300f, 280f, actionsAvailable = true, providerCount = 5)
+        val short = responsiveOverviewSpec(300f, 110f, actionsAvailable = true, providerCount = 5)
+        val narrow = responsiveOverviewSpec(90f, 280f, actionsAvailable = true, providerCount = 5)
 
         assertTrue(large.showActions)
         assertFalse(short.showActions)
         assertFalse(narrow.showActions)
+    }
+
+    @Test
+    fun `five and six providers fit every tested size`() {
+        val sizes = listOf(
+            Triple(320f, 110f, false),
+            Triple(70f, 220f, false),
+            Triple(300f, 260f, false),
+            Triple(150f, 210f, false),
+            Triple(300f, 280f, true),
+            Triple(300f, 110f, true),
+            Triple(90f, 280f, true),
+        )
+        for (count in 5..6) {
+            for ((width, height, actions) in sizes) {
+                val spec = responsiveOverviewSpec(width, height, actions, count)
+                val size = "$count providers at $width x $height: $spec"
+                val rows = (count + spec.columns - 1) / spec.columns
+                val age = if (spec.showCheckedAge) CHECKED_AGE_HEIGHT_DP else 0f
+                val usedHeight = rows * (spec.chartSizeDp + spec.captionHeightDp + age + 2f)
+                val actionSpace = if (spec.showActions) 46f else 0f
+
+                assertTrue(size, spec.columns * (spec.chartSizeDp + 2f) <= width - 6f + 0.01f)
+                assertTrue(size, usedHeight <= height - 6f - actionSpace + 0.01f)
+                // "Antigravity" is about 4.75 em wide, the longest name in a cell.
+                assertTrue(size, spec.labelFontSizeSp * 4.75f <= spec.cellWidthDp)
+            }
+        }
+    }
+
+    @Test
+    fun `grid picks the column count that gives bigger charts`() {
+        val square = responsiveOverviewSpec(300f, 260f, actionsAvailable = false, providerCount = 5)
+        val tall = responsiveOverviewSpec(150f, 210f, actionsAvailable = false, providerCount = 5)
+
+        assertEquals(3, square.columns)
+        assertTrue(square.chartSizeDp > 90f)
+        assertEquals(2, tall.columns)
+        assertTrue(tall.chartSizeDp > 50f)
     }
 }

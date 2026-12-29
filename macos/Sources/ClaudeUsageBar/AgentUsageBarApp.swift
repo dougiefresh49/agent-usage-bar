@@ -176,7 +176,7 @@ struct AgentUsageBarApp: App {
         switch menuBarProvider {
         case .claude: return service.isAuthenticated
         case .openAI: return connectedService.isOpenAIConfigured
-        case .cursor: return connectedService.isCursorConfigured
+        case .grok, .antigravity: return true // Read from T3 Code; nothing to connect.
         case .elevenLabs: return connectedService.isElevenLabsConfigured
         }
     }

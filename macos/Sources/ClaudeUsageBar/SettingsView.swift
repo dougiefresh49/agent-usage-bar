@@ -16,7 +16,6 @@ struct SettingsWindowContent: View {
     @ObservedObject var deviceSyncManager: DeviceSyncManager
     @State private var selectedTab: SettingsTab = .general
     @State private var openAIToken = ""
-    @State private var cursorToken = ""
     @State private var elevenLabsAPIKey = ""
     @State private var credentialMessage: String?
     @AppStorage(UsagePresentationDefaults.menuBarProviderKey)
@@ -120,10 +119,12 @@ struct SettingsWindowContent: View {
                     }
                 }
 
-                Picker("Secondary Stat", selection: secondaryMetricBinding) {
-                    ForEach(menuBarMetricOptions.filter { $0.id != primaryMetricBinding.wrappedValue }) { metric in
-                        Text(metric.label)
-                            .tag(metric.id)
+                if menuBarMetricOptions.count > 1 {
+                    Picker("Secondary Stat", selection: secondaryMetricBinding) {
+                        ForEach(menuBarMetricOptions.filter { $0.id != primaryMetricBinding.wrappedValue }) { metric in
+                            Text(metric.label)
+                                .tag(metric.id)
+                        }
                     }
                 }
 
@@ -243,39 +244,11 @@ struct SettingsWindowContent: View {
                 }
             }
 
-            Section("Cursor") {
-                Text(cursorCredentialStatusText(
-                    source: connectedService.cursorCredentialSource,
-                    expiry: connectedService.cursorTokenExpiry,
-                    hasStoredPastedToken: connectedService.hasStoredCursorToken
-                ))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-                DisclosureGroup(cursorPastedTokenDisclosureTitle(source: connectedService.cursorCredentialSource)) {
-                    Text("Paste the WorkosCursorSessionToken cookie value from cursor.com. You can also paste a full Cookie header or copied cURL request.")
+            ForEach(T3CodeProvider.allCases) { source in
+                Section(source.provider.settingsName) {
+                    Text(t3CodeStatusText(connectedService.t3CodeUsage[source]))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-
-                    CredentialSecureField(
-                        title: connectedService.hasStoredCursorToken
-                            ? "Session token configured"
-                            : "WorkosCursorSessionToken",
-                        text: $cursorToken
-                    )
-
-                    HStack {
-                        Button("Save Session Token") {
-                            saveCursorToken()
-                        }
-                        .disabled(cursorToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                        if connectedService.hasStoredCursorToken {
-                            Button("Clear", role: .destructive) {
-                                connectedService.clearCursorToken()
-                            }
-                        }
-                    }
                 }
             }
 
@@ -326,7 +299,7 @@ struct SettingsWindowContent: View {
         Form {
             if !service.isAuthenticated
                 && !connectedService.isOpenAIConfigured
-                && !connectedService.isCursorConfigured {
+                && t3CodeSourcesWithUsage.isEmpty {
                 Section {
                     Text("Connect a provider in Providers to configure alert thresholds.")
                         .font(.caption)
@@ -369,27 +342,27 @@ struct SettingsWindowContent: View {
                 }
             }
 
-            if connectedService.isCursorConfigured {
-                Section("Cursor") {
-                    ThresholdSlider(
-                        label: "API usage",
-                        value: notificationService.cursorAPIThreshold,
-                        onChange: { notificationService.setCursorAPIThreshold($0) }
-                    )
-                    ThresholdSlider(
-                        label: "Auto usage",
-                        value: notificationService.cursorAutoThreshold,
-                        onChange: { notificationService.setCursorAutoThreshold($0) }
-                    )
-                    ThresholdSlider(
-                        label: "Credit",
-                        value: notificationService.cursorCreditThreshold,
-                        onChange: { notificationService.setCursorCreditThreshold($0) }
-                    )
+            ForEach(t3CodeSourcesWithUsage) { source in
+                Section(source.provider.settingsName) {
+                    ForEach(source.windows, id: \.id) { window in
+                        let id = source.metricID(window)
+                        ThresholdSlider(
+                            label: window.label,
+                            value: notificationService.t3CodeThresholds[id] ?? 0,
+                            onChange: { notificationService.setT3CodeThreshold($0, for: id) }
+                        )
+                    }
                 }
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var t3CodeSourcesWithUsage: [T3CodeProvider] {
+        T3CodeProvider.allCases.filter {
+            if case .known? = connectedService.t3CodeUsage[$0] { return true }
+            return false
+        }
     }
 
     // MARK: - Actions
@@ -402,17 +375,6 @@ struct SettingsWindowContent: View {
             Task { await connectedService.fetchOpenAIUsage() }
         } catch {
             credentialMessage = "Could not save OpenAI token: \(error.localizedDescription)"
-        }
-    }
-
-    private func saveCursorToken() {
-        do {
-            try connectedService.saveCursorToken(cursorToken)
-            cursorToken = ""
-            credentialMessage = "Cursor session token saved locally."
-            Task { await connectedService.fetchCursorUsage() }
-        } catch {
-            credentialMessage = "Could not save Cursor token: \(error.localizedDescription)"
         }
     }
 
@@ -846,30 +808,15 @@ func openAIPastedTokenDisclosureTitle(source: OpenAICredentialSource) -> String 
     pastedTokenDisclosureTitle(isPasted: source == .pasted, hasOtherSource: source != .none)
 }
 
-func cursorPastedTokenDisclosureTitle(source: CursorCredentialSource) -> String {
-    pastedTokenDisclosureTitle(isPasted: source == .pasted, hasOtherSource: source != .none)
-}
-
-func cursorCredentialStatusText(
-    source: CursorCredentialSource,
-    expiry: Date?,
-    now: Date = Date(),
-    hasStoredPastedToken: Bool = false
-) -> String {
-    switch source {
-    case .pasted:
-        return "Using pasted token"
-    case .cursorCLI:
-        return cliCredentialStatusText(
-            label: "Using Cursor CLI login",
-            expiry: expiry,
-            now: now,
-            hasStoredPastedToken: hasStoredPastedToken
-        )
-    case .environment:
-        return "Using environment variable"
-    case .none:
-        return "Run `cursor-agent login` to connect without pasting a token."
+func t3CodeStatusText(_ usage: T3CodeUsage?, now: Date = Date()) -> String {
+    let source = "Read from the usage T3 Code saves on this Mac. There is nothing to sign in to here."
+    switch usage {
+    case .known(let checkedAt, _):
+        return "\(source) \(UsageDetailRows.t3CodeCheckedLine(checkedAt: checkedAt, now: now))."
+    case .unknown(let message):
+        return "\(source) \(message)"
+    case nil:
+        return source
     }
 }
 

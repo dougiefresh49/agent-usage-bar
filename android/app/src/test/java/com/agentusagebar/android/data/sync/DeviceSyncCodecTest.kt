@@ -167,7 +167,7 @@ class DeviceSyncCodecTest {
 
         assertEquals("codex-cli", connections.codexAccessToken)
         assertEquals("paste-openai", connections.openAISessionToken)
-        assertEquals(6, connections.count)
+        assertEquals(4, connections.count)
 
         val device = TrustedDesktopDevice(
             desktopID = "desktop-1",
@@ -181,7 +181,6 @@ class DeviceSyncCodecTest {
             pairedAtEpochMs = 1L,
         )
         assertNull(device.openAITokenHash)
-        assertNull(device.cursorTokenHash)
         assertNull(device.elevenLabsKeyHash)
     }
 
@@ -205,8 +204,7 @@ class DeviceSyncCodecTest {
 
         assertNull(connections.codexAccessToken)
         assertNull(connections.codexAccountId)
-        assertNull(connections.cursorAccessToken)
-        assertEquals(3, connections.count)
+        assertEquals(2, connections.count)
     }
 
     @Test
@@ -286,5 +284,67 @@ class DeviceSyncCodecTest {
 
         val payload = DeviceSyncCodec.decodePayload(json.toByteArray(), nowSeconds = 200)
         assertNull(payload.appearance?.fillMode)
+    }
+
+    @Test
+    fun notificationsFromAnOlderMacDefaultTheNewThresholdsToZero() {
+        val json = """
+            {
+              "version": 2,
+              "issuedAtEpochSeconds": 100,
+              "expiresAtEpochSeconds": 300,
+              "notifications": {
+                "claudeSession": 80, "claudeSevenDay": 70, "claudeFable": 60,
+                "openAIWeekly": 50, "openAIResetCredits": 1,
+                "cursorAPI": 40, "cursorAuto": 30, "cursorCredit": 20
+              }
+            }
+        """.trimIndent()
+
+        val payload = DeviceSyncCodec.decodePayload(json.toByteArray(), nowSeconds = 200)
+
+        assertEquals(
+            DeviceSyncNotifications(
+                claudeSession = 80,
+                claudeSevenDay = 70,
+                claudeFable = 60,
+                openAIWeekly = 50,
+                openAIResetCredits = 1,
+                grokWeekly = 0,
+                antigravityGeminiSession = 0,
+                antigravityGeminiWeekly = 0,
+                antigravityClaudeGPTSession = 0,
+                antigravityClaudeGPTWeekly = 0,
+            ),
+            payload.notifications,
+        )
+    }
+
+    @Test
+    fun decodesGrokBuildAndAntigravityThresholds() {
+        val json = """
+            {
+              "version": 2,
+              "issuedAtEpochSeconds": 100,
+              "expiresAtEpochSeconds": 300,
+              "notifications": {
+                "claudeSession": 80, "claudeSevenDay": 0, "claudeFable": 0,
+                "openAIWeekly": 0, "openAIResetCredits": 0,
+                "grokWeekly": 75,
+                "antigravityGeminiSession": 10, "antigravityGeminiWeekly": 20,
+                "antigravityClaudeGPTSession": 30, "antigravityClaudeGPTWeekly": 40
+              }
+            }
+        """.trimIndent()
+
+        val notifications = DeviceSyncCodec
+            .decodePayload(json.toByteArray(), nowSeconds = 200)
+            .notifications!!
+
+        assertEquals(75, notifications.grokWeekly)
+        assertEquals(10, notifications.antigravityGeminiSession)
+        assertEquals(20, notifications.antigravityGeminiWeekly)
+        assertEquals(30, notifications.antigravityClaudeGPTSession)
+        assertEquals(40, notifications.antigravityClaudeGPTWeekly)
     }
 }

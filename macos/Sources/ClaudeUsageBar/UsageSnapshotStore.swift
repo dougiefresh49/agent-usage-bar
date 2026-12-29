@@ -166,6 +166,7 @@ final class UsageSnapshotStore {
         if let data = try? Data(contentsOf: fileURL),
            let snapshot = try? Self.makeDecoder().decode(UsageSnapshot.self, from: data) {
             providers = snapshot.providers
+            providers["cursor"] = nil // Written by versions that had a Cursor provider.
             lastGeneratedAt = snapshot.generatedAt
         }
     }
@@ -207,6 +208,33 @@ final class UsageSnapshotStore {
         write()
     }
 
+    /// `updatedAt` is when T3 Code checked the number, so every reader can show its real age.
+    func updateFromT3Code(
+        _ source: T3CodeProvider,
+        metrics: [UsageSnapshotMetric],
+        checkedAt: Date
+    ) {
+        replaceIfChanged(source, with: UsageSnapshotProvider(updatedAt: checkedAt, metrics: metrics))
+    }
+
+    /// Unknown usage drops the old numbers; the message says why.
+    func updateFromT3Code(_ source: T3CodeProvider, unknown message: String) {
+        let previous = providers[source.rawValue]
+        replaceIfChanged(source, with: UsageSnapshotProvider(
+            updatedAt: previous?.error == message ? previous?.updatedAt ?? now() : now(),
+            metrics: [],
+            error: message
+        ))
+    }
+
+    /// The files are re-read far more often than T3 Code rewrites them, and each write
+    /// reloads every widget.
+    private func replaceIfChanged(_ source: T3CodeProvider, with entry: UsageSnapshotProvider) {
+        guard providers[source.rawValue] != entry else { return }
+        providers[source.rawValue] = entry
+        write()
+    }
+
     func remove(provider: String) {
         guard providers.removeValue(forKey: provider) != nil else { return }
         write()
@@ -232,9 +260,10 @@ final class UsageSnapshotStore {
             generatedAt: now(),
             providers: providers,
             preferences: UsageSnapshotPreferences(
-                preferredProvider: defaults.string(
+                preferredProvider: (defaults.string(
                     forKey: UsagePresentationDefaults.menuBarProviderKey
-                ) ?? UsagePresentationDefaults.menuBarProvider.rawValue,
+                ).flatMap(UsageProvider.init(rawValue:))
+                    ?? UsagePresentationDefaults.menuBarProvider).rawValue,
                 detailStyle: defaults.string(
                     forKey: UsagePresentationDefaults.detailStyleKey
                 ) ?? UsagePresentationDefaults.detailStyle.rawValue
@@ -385,49 +414,21 @@ extension UsageSnapshotStore {
         return metrics
     }
 
-    nonisolated static func cursorMetrics(
-        for usage: CursorUsageResponse,
-        grokBot: CursorGrokBotUsageResponse?
+    /// A window that has reset since T3 Code read it keeps its `resetsAt` and carries no percent.
+    nonisolated static func t3CodeMetrics(
+        for windows: [T3CodeWindow],
+        now: Date
     ) -> [UsageSnapshotMetric] {
-        var metrics = [
+        windows.map { window in
             UsageSnapshotMetric(
-                id: "models",
-                label: "First-party models",
-                shortLabel: "M",
-                percentUsed: usage.planUsage?.autoPercentUsed,
-                resetsAt: usage.billingCycleEndDate,
-                resetInterval: 30 * 24 * 60 * 60
-            ),
-            UsageSnapshotMetric(
-                id: "api",
-                label: "API",
-                shortLabel: "API",
-                percentUsed: usage.planUsage?.apiPercentUsed,
-                resetsAt: usage.billingCycleEndDate,
-                resetInterval: 30 * 24 * 60 * 60
-            ),
-        ]
-        if let percent = grokBot?.usagePercent {
-            metrics.append(UsageSnapshotMetric(
-                id: "grok_bot",
-                label: "Grok Bot",
-                shortLabel: "Grok",
-                percentUsed: percent,
-                resetsAt: grokBot?.nextResetDate,
-                resetInterval: 7 * 24 * 60 * 60
-            ))
+                id: window.info.id,
+                label: window.info.label,
+                shortLabel: window.info.shortLabel,
+                percentUsed: window.currentPercent(now: now),
+                resetsAt: window.resetsAt,
+                resetInterval: window.duration
+            )
         }
-        if let spend = usage.spendLimitUsage, spend.utilization != nil {
-            metrics.append(UsageSnapshotMetric(
-                id: "on_demand",
-                label: "On-demand spend",
-                shortLabel: "$",
-                percentUsed: spend.utilization,
-                valueText: spend.spent.map(UsageMoney.minorUnits),
-                resetsAt: usage.billingCycleEndDate
-            ))
-        }
-        return metrics
     }
 
     nonisolated static func elevenLabsMetrics(

@@ -66,11 +66,19 @@ struct PopoverView: View {
                                     ),
                                 isConfirmingReset: $isConfirmingReset
                             )
-                        case .cursor:
-                            CursorUsageView(
-                                service: connectedService,
+                        case .grok:
+                            T3CodeUsageView(
+                                source: .grok,
+                                usage: connectedService.t3CodeUsage[.grok],
                                 style: detailStyle,
-                                metrics: presentationMetrics(for: .cursor)
+                                metrics: presentationMetrics(for: .grok)
+                            )
+                        case .antigravity:
+                            T3CodeUsageView(
+                                source: .antigravity,
+                                usage: connectedService.t3CodeUsage[.antigravity],
+                                style: detailStyle,
+                                metrics: presentationMetrics(for: .antigravity)
                             )
                         case .elevenLabs:
                             ElevenLabsUsageView(
@@ -260,7 +268,6 @@ struct PopoverView: View {
         [
             service.lastUpdated,
             connectedService.openAILastUpdated,
-            connectedService.cursorLastUpdated,
             connectedService.elevenLabsLastUpdated
         ]
         .compactMap { $0 }
@@ -321,6 +328,8 @@ private struct ProviderSummary {
     let isConfigured: Bool
     let metrics: [UsagePresentationMetric]
     let error: String?
+    /// Set for the providers read from T3 Code; nil for the ones this app fetches itself.
+    var t3CodeUsage: T3CodeUsage?
 }
 
 private struct ProviderOverview: View {
@@ -363,14 +372,17 @@ private struct ProviderOverview: View {
                 isConfigured: connectedService.isOpenAIConfigured,
                 metrics: summaryMetrics(for: .openAI),
                 error: connectedService.openAIError
-            ),
-            ProviderSummary(
-                provider: .cursor,
-                isConfigured: connectedService.isCursorConfigured,
-                metrics: summaryMetrics(for: .cursor),
-                error: connectedService.cursorError
             )
         ]
+        values += T3CodeProvider.allCases.map { source in
+            ProviderSummary(
+                provider: source.provider,
+                isConfigured: true,
+                metrics: summaryMetrics(for: source.provider),
+                error: nil,
+                t3CodeUsage: connectedService.t3CodeUsage[source]
+            )
+        }
         if connectedService.isElevenLabsConfigured {
             values.append(
                 ProviderSummary(
@@ -428,7 +440,11 @@ private struct ProviderSummaryCard: View {
                 if !summary.isConfigured {
                     statusLabel("Connect", color: .secondary)
                 } else if summary.metrics.allSatisfy({ !$0.hasDisplayValue }) {
-                    if summary.error != nil {
+                    if case .unknown? = summary.t3CodeUsage {
+                        statusLabel("Unknown", color: .secondary)
+                    } else if summary.metrics.contains(where: { $0.note != nil }) {
+                        statusLabel("Reset", color: .secondary)
+                    } else if summary.error != nil {
                         statusLabel("Check account", color: .red)
                     } else {
                         statusLabel("Loading…", color: .secondary)
@@ -436,9 +452,19 @@ private struct ProviderSummaryCard: View {
                 } else {
                     CompactMetricCapsule(metrics: summary.metrics)
                 }
+
+                if case .known(let checkedAt, _)? = summary.t3CodeUsage {
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        Text(UsageDetailRows.t3CodeAge(checkedAt: checkedAt, now: context.date))
+                            .usageFont(.supporting)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
             }
             .padding(8)
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 72, maxHeight: .infinity, alignment: .topLeading)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(isSelected ? Color.accentColor.opacity(0.11) : Color.primary.opacity(0.045))
@@ -487,7 +513,7 @@ private struct CompactMetricCapsule: View {
         HStack(spacing: 0) {
             ForEach(Array(normalizedMetrics.enumerated()), id: \.offset) { index, metric in
                 CompactMetricCell(metric: metric)
-                if index == 0 {
+                if index < normalizedMetrics.count - 1 {
                     Rectangle()
                         .fill(Color.primary.opacity(0.12))
                         .frame(width: 1, height: 22)
@@ -505,8 +531,8 @@ private struct CompactMetricCapsule: View {
     }
 
     private var normalizedMetrics: [UsagePresentationMetric?] {
-        let values = Array(metrics.prefix(2)).map(Optional.some)
-        return values + Array(repeating: nil, count: max(0, 2 - values.count))
+        // One window fills the capsule; only an empty provider shows placeholders.
+        metrics.isEmpty ? [nil, nil] : Array(metrics.prefix(2))
     }
 }
 
@@ -656,6 +682,10 @@ private struct UsageMetricRow: View {
                 Text(restores)
                     .usageFont(.supporting)
                     .foregroundStyle(.secondary)
+            } else if let note = metric.note {
+                Text(note)
+                    .usageFont(.supporting)
+                    .foregroundStyle(.secondary)
             } else if metric.showsLegacyResetLine, let resetDate = metric.resetDate {
                 Text("Resets \(resetDate, style: .relative)")
                     .usageFont(.supporting)
@@ -779,7 +809,7 @@ private struct DetailMetricCapsule: View {
         HStack(spacing: 0) {
             ForEach(Array(normalizedMetrics.enumerated()), id: \.offset) { index, metric in
                 DetailMetricCapsuleCell(metric: metric)
-                if index == 0 {
+                if index < normalizedMetrics.count - 1 {
                     Rectangle()
                         .fill(Color.primary.opacity(0.14))
                         .frame(width: 1, height: 34)
@@ -798,8 +828,8 @@ private struct DetailMetricCapsule: View {
     }
 
     private var normalizedMetrics: [UsagePresentationMetric?] {
-        let values = Array(metrics.prefix(2)).map(Optional.some)
-        return values + Array(repeating: nil, count: max(0, 2 - values.count))
+        // One window fills the capsule; only an empty provider shows placeholders.
+        metrics.isEmpty ? [nil, nil] : Array(metrics.prefix(2))
     }
 }
 
@@ -847,6 +877,10 @@ private struct DetailMetricCapsuleCell: View {
 
             if let restores = metric?.restoresLine(now: now) {
                 Text(restores)
+                    .usageFont(.supporting)
+                    .foregroundStyle(.secondary)
+            } else if let note = metric?.note {
+                Text(note)
                     .usageFont(.supporting)
                     .foregroundStyle(.secondary)
             } else if let metric, metric.showsLegacyResetLine, let resetDate = metric.resetDate {
@@ -905,7 +939,7 @@ private struct UsageOrbitView: View {
             } else if let metric = percentages.first {
                 orbitRing(
                     metric: metric,
-                    color: .blue,
+                    color: metric.id == metrics.first?.id ? .blue : .orange,
                     diameter: 106
                 )
             }
@@ -972,8 +1006,8 @@ private struct UsageOrbitView: View {
                                 .usageFont(.legendEmphasized)
                                 .monospacedDigit()
                         }
-                        if let restores = metric.restoresLine(now: now) {
-                            Text(restores)
+                        if let line = metric.restoresLine(now: now) ?? metric.note {
+                            Text(line)
                                 .usageFont(.supporting)
                                 .foregroundStyle(.secondary)
                         }
@@ -1026,17 +1060,19 @@ private struct ProviderHeader: View {
             Label(provider.settingsName, systemImage: provider.systemImage)
                 .usageFont(.detailHeader)
             Spacer()
-            Link(destination: provider.usagePageURL) {
-                HStack(spacing: 3) {
-                    Text("Details")
-                        .underline()
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 8, weight: .semibold))
+            if let usagePageURL = provider.usagePageURL {
+                Link(destination: usagePageURL) {
+                    HStack(spacing: 3) {
+                        Text("Details")
+                            .underline()
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 8, weight: .semibold))
+                    }
+                    .usageFont(.supporting)
                 }
-                .usageFont(.supporting)
+                .foregroundStyle(.secondary)
+                .help("Open \(provider.settingsName) usage page")
             }
-            .foregroundStyle(.secondary)
-            .help("Open \(provider.settingsName) usage page")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1143,78 +1179,40 @@ private struct OpenAIUsageView: View {
     }
 }
 
-private struct CursorUsageView: View {
-    @ObservedObject var service: ConnectedUsageService
+/// Grok Build and Antigravity: numbers T3 Code saved, with their age.
+private struct T3CodeUsageView: View {
+    let source: T3CodeProvider
+    let usage: T3CodeUsage?
     let style: DetailVisualizationStyle
     let metrics: [UsagePresentationMetric]
-    @Environment(\.usageFillMode) private var fillMode
 
     var body: some View {
-        ProviderHeader(provider: .cursor)
+        ProviderHeader(provider: source.provider)
 
-        if !service.isCursorConfigured {
-            configurePrompt("Add a Cursor session token in Settings.")
-        } else {
-            // Credential source is known independently of a successful usage
-            // fetch; keep plan and spend gated on usage data.
-            if let usage = service.cursorUsage {
-                let summaryMetrics = UsagePresentationMetrics.detailPair(
-                    for: .cursor,
-                    available: metrics
-                )
-                let summaryIDs = Set(summaryMetrics.map(\.id))
+        switch usage {
+        case .known(let checkedAt, _):
+            let summaryMetrics = UsagePresentationMetrics.detailPair(
+                for: source.provider,
+                available: metrics
+            )
 
-                DetailUsageVisualization(
-                    style: style,
-                    metrics: summaryMetrics
-                )
+            DetailUsageVisualization(style: style, metrics: summaryMetrics)
 
-                ForEach(metrics.filter { !summaryIDs.contains($0.id) }) { metric in
-                    UsageMetricRow(metric: metric)
-                }
-
-                if let spend = usage.spendLimitUsage,
-                   let used = spend.spent,
-                   let limit = spend.individualLimit {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text("On-Demand")
-                                .usageFont(.metric)
-                            Spacer()
-                            Text("\(UsageMoney.minorUnits(used)) / \(UsageMoney.minorUnits(limit))")
-                                .usageFont(.metric)
-                                .monospacedDigit()
-                        }
-                        let spent = min(max((spend.utilization ?? 0) / 100, 0), 1)
-                        ProgressView(value: fillMode.drawnShare(used: spent), total: 1)
-                            .tint(colorForPct(spent))
-                    }
-                }
-
-                let planInfo = service.cursorPlanInfo?.planInfo
-                if let plan = UsageDetailRows.cursorPlanLine(planInfo) {
-                    providerDetailRow(plan)
-                }
-                if let spend = UsageDetailRows.cursorSpendLine(
-                    planUsage: usage.planUsage,
-                    includedAmountCents: planInfo?.includedAmountCents
-                ) {
-                    providerDetailRow(spend)
-                }
-            } else {
-                loadingOrError(service.cursorError)
+            ForEach(metrics.dropFirst(summaryMetrics.count)) { metric in
+                UsageMetricRow(metric: metric)
             }
 
-            if let source = UsageDetailRows.cursorSourceLine(
-                source: service.cursorCredentialSource,
-                tokenExpiry: service.cursorTokenExpiry
-            ) {
-                providerDetailRow(source)
-            }
-        }
+            PaceLegend(metrics: metrics)
 
-        if let error = service.cursorError, service.cursorUsage != nil {
-            errorLabel(error)
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                providerDetailRow(
+                    UsageDetailRows.t3CodeCheckedLine(checkedAt: checkedAt, now: context.date)
+                )
+            }
+        case .unknown(let message):
+            providerDetailRow(message)
+        case nil:
+            loadingOrError(nil)
         }
     }
 }

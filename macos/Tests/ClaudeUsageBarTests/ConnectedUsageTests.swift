@@ -29,35 +29,6 @@ final class ConnectedUsageModelTests: XCTestCase {
         XCTAssertEqual(usage.fableUtilization, 28)
     }
 
-    func testDecodesCursorUsageAndCalculatesOnDemandSpend() throws {
-        let data = Data(
-            """
-            {
-              "billingCycleEnd": "1785083079000",
-              "planUsage": {
-                "totalSpend": 3332,
-                "includedSpend": 2000,
-                "autoPercentUsed": 10.2,
-                "apiPercentUsed": 6,
-                "totalPercentUsed": 9.65
-              },
-              "spendLimitUsage": {
-                "individualLimit": 1500,
-                "individualRemaining": 1200,
-                "limitType": "user"
-              }
-            }
-            """.utf8
-        )
-
-        let usage = try JSONDecoder().decode(CursorUsageResponse.self, from: data)
-
-        XCTAssertEqual(usage.planUsage?.autoPercentUsed, 10.2)
-        XCTAssertEqual(usage.spendLimitUsage?.spent, 300)
-        XCTAssertEqual(usage.spendLimitUsage?.utilization, 20)
-        XCTAssertNotNil(usage.billingCycleEndDate)
-    }
-
     func testDecodesOpenAIUsageAndResetAnnouncement() throws {
         let usageData = Data(
             """
@@ -220,12 +191,6 @@ final class ConnectedUsageModelTests: XCTestCase {
 final class ConnectedServiceCredentialsTests: XCTestCase {
     func testNormalizesTokensFromCopiedRequestFormats() {
         XCTAssertEqual(
-            ConnectedTokenNormalizer.cursor(
-                "Cookie: a=1; WorkosCursorSessionToken=user%3A%3Atoken-value; b=2"
-            ),
-            "user%3A%3Atoken-value"
-        )
-        XCTAssertEqual(
             ConnectedTokenNormalizer.openAI("-H 'authorization: Bearer session-token' \\"),
             "session-token"
         )
@@ -247,8 +212,7 @@ final class ConnectedServiceCredentialsTests: XCTestCase {
 
         try store.save(
             ConnectedServiceCredentials(
-                openAISessionToken: "openai",
-                cursorSessionToken: "cursor"
+                openAISessionToken: "openai"
             )
         )
 
@@ -257,6 +221,21 @@ final class ConnectedServiceCredentialsTests: XCTestCase {
             atPath: store.credentialsFileURL.path
         )
         XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o600)
+    }
+
+    func testRetiredCursorTokenIsRemovedAndOtherCredentialsKept() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let store = ConnectedServiceCredentialsStore(directoryURL: directory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data(#"{"cursorSessionToken":"old-secret","elevenLabsAPIKey":"keep"}"#.utf8)
+            .write(to: store.credentialsFileURL)
+
+        store.removeRetiredCredentials()
+
+        let text = try String(contentsOf: store.credentialsFileURL, encoding: .utf8)
+        XCTAssertFalse(text.contains("old-secret"))
+        XCTAssertEqual(store.load().elevenLabsAPIKey, "keep")
     }
 }
 
@@ -274,7 +253,6 @@ final class ConnectedUsageServiceTests: XCTestCase {
         try store.save(
             ConnectedServiceCredentials(
                 openAISessionToken: "openai-token",
-                cursorSessionToken: "cursor-token",
                 elevenLabsAPIKey: "elevenlabs-key"
             )
         )
@@ -290,13 +268,6 @@ final class ConnectedUsageServiceTests: XCTestCase {
             )!
 
             switch request.url?.path {
-            case "/cursor":
-                XCTAssertEqual(request.httpMethod, "POST")
-                XCTAssertEqual(
-                    request.value(forHTTPHeaderField: "Cookie"),
-                    "WorkosCursorSessionToken=cursor-token"
-                )
-                return (response, Data(#"{"planUsage":{"autoPercentUsed":10,"apiPercentUsed":6}}"#.utf8))
             case "/openai", "/credits":
                 openAIHeaderSnapshots.append([
                     "Authorization": request.value(forHTTPHeaderField: "Authorization"),
@@ -331,7 +302,6 @@ final class ConnectedUsageServiceTests: XCTestCase {
 
         let service = makeService(
             session: session,
-            cursorEndpoint: URL(string: "https://example.com/cursor")!,
             openAIUsageEndpoint: URL(string: "https://example.com/openai")!,
             openAIResetCreditsEndpoint: URL(string: "https://example.com/credits")!,
             elevenLabsSubscriptionEndpoint: URL(string: "https://example.com/elevenlabs")!,
@@ -340,11 +310,9 @@ final class ConnectedUsageServiceTests: XCTestCase {
 
         await service.fetchAll()
 
-        XCTAssertEqual(service.cursorUsage?.planUsage?.apiPercentUsed, 6)
         XCTAssertEqual(service.openAIUsage?.rateLimit?.primaryWindow?.usedPercent, 43)
         XCTAssertEqual(service.elevenLabsUsage?.creditsRemaining, 9000)
         XCTAssertEqual(service.openAICredentialSource, .pasted)
-        XCTAssertEqual(service.cursorCredentialSource, .pasted)
         XCTAssertEqual(service.openAIAccountID, "acct-discovered")
         XCTAssertEqual(openAIHeaderSnapshots.count, 2)
         for headers in openAIHeaderSnapshots {
@@ -355,7 +323,6 @@ final class ConnectedUsageServiceTests: XCTestCase {
         }
         XCTAssertNil(openAIHeaderSnapshots[0]["Chatgpt-Account-Id"] ?? nil)
         XCTAssertEqual(openAIHeaderSnapshots[1]["Chatgpt-Account-Id"] ?? nil, "acct-discovered")
-        XCTAssertNil(service.cursorError)
         XCTAssertNil(service.openAIError)
         XCTAssertNil(service.elevenLabsError)
     }
@@ -411,6 +378,7 @@ final class ConnectedUsageServiceTests: XCTestCase {
         try store.save(ConnectedServiceCredentials(openAISessionToken: "pasted-token"))
 
         let session = makeSession()
+        var creditsCalls = 0
         ConnectedMockURLProtocol.handler = { request in
             let response = HTTPURLResponse(
                 url: request.url!,
@@ -422,6 +390,7 @@ final class ConnectedUsageServiceTests: XCTestCase {
                 return (response, Data(#"{"account_id":"acct-cli","rate_limit":{"primary_window":{"used_percent":7}}}"#.utf8))
             }
             if request.url?.path == "/credits" {
+                creditsCalls += 1
                 return (response, Data(#"{"credits":[],"available_count":0}"#.utf8))
             }
             throw URLError(.badURL)
@@ -450,6 +419,11 @@ final class ConnectedUsageServiceTests: XCTestCase {
         XCTAssertEqual(service.openAIUsage?.rateLimit?.primaryWindow?.usedPercent, 7)
         XCTAssertNotNil(service.openAILastUpdated)
         XCTAssertNil(store.load().openAISessionToken)
+
+        // Clearing starts a refetch. Let it finish here, or it reaches the next test's mock.
+        while creditsCalls < 2 {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
     }
 
     func testOpenAIFallsBackToCodexCLIThenEnvironment() async throws {
@@ -744,394 +718,6 @@ final class ConnectedUsageServiceTests: XCTestCase {
         XCTAssertNotNil(second.error)
     }
 
-    func testCursorCredentialPrecedencePrefersCLIOverPastedAndEnvironment() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let store = ConnectedServiceCredentialsStore(directoryURL: directory)
-        try store.save(ConnectedServiceCredentials(cursorSessionToken: "pasted-cursor"))
-        let session = makeSession()
-        var usedCookie = false
-        var usedConnect = false
-
-        ConnectedMockURLProtocol.handler = { request in
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: nil
-            )!
-            let path = request.url?.path ?? ""
-            if path.contains("GetCurrentPeriodUsage") {
-                usedConnect = true
-                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer cli-cursor")
-                return (response, Data(#"{"planUsage":{"autoPercentUsed":1,"apiPercentUsed":2}}"#.utf8))
-            }
-            if path.contains("GetPlanInfo") {
-                return (
-                    response,
-                    Data(#"{"planInfo":{"planName":"Pro","includedAmountCents":2000,"price":"$20/mo"}}"#.utf8)
-                )
-            }
-            if path.contains("GetSandUsageStatus") {
-                return (response, Data(Self.grokBotUsageJSON.utf8))
-            }
-            if path == "/cursor" {
-                usedCookie = true
-            }
-            throw URLError(.badURL)
-        }
-
-        let service = makeService(
-            session: session,
-            cursorEndpoint: URL(string: "https://example.com/cursor")!,
-            credentialsStore: store,
-            environment: ["CURSOR_SESSION_TOKEN": "env-cursor"],
-            cursorKeychainRunner: { _, _ in "cli-cursor" }
-        )
-        await service.fetchCursorUsage()
-
-        XCTAssertEqual(service.cursorCredentialSource, .cursorCLI)
-        XCTAssertTrue(service.hasStoredCursorToken)
-        XCTAssertTrue(usedConnect)
-        XCTAssertFalse(usedCookie)
-        XCTAssertNotNil(service.cursorPlanInfo)
-    }
-
-    func testClearingUnusedCursorPastedTokenLeavesCLILoginAndUsageInPlace() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let store = ConnectedServiceCredentialsStore(directoryURL: directory)
-        try store.save(ConnectedServiceCredentials(cursorSessionToken: "pasted-cursor"))
-        let session = makeSession()
-
-        ConnectedMockURLProtocol.handler = { request in
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: nil
-            )!
-            let path = request.url?.path ?? ""
-            if path.contains("GetCurrentPeriodUsage") {
-                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer cli-cursor")
-                return (response, Data(#"{"planUsage":{"autoPercentUsed":1,"apiPercentUsed":8}}"#.utf8))
-            }
-            if path.contains("GetPlanInfo") {
-                return (
-                    response,
-                    Data(#"{"planInfo":{"planName":"Pro","includedAmountCents":2000,"price":"$20/mo"}}"#.utf8)
-                )
-            }
-            if path.contains("GetSandUsageStatus") {
-                return (response, Data(Self.grokBotUsageJSON.utf8))
-            }
-            throw URLError(.badURL)
-        }
-
-        let service = makeService(
-            session: session,
-            cursorEndpoint: URL(string: "https://example.com/cursor")!,
-            credentialsStore: store,
-            environment: ["CURSOR_SESSION_TOKEN": "env-cursor"],
-            cursorKeychainRunner: { _, _ in "cli-cursor" }
-        )
-        await service.fetchCursorUsage()
-
-        XCTAssertEqual(service.cursorCredentialSource, .cursorCLI)
-        XCTAssertTrue(service.hasStoredCursorToken)
-        XCTAssertEqual(service.cursorUsage?.planUsage?.apiPercentUsed, 8)
-
-        service.clearCursorToken()
-
-        XCTAssertEqual(service.cursorCredentialSource, .cursorCLI)
-        XCTAssertFalse(service.hasStoredCursorToken)
-        XCTAssertEqual(service.cursorUsage?.planUsage?.apiPercentUsed, 8)
-        XCTAssertNotNil(service.cursorLastUpdated)
-        XCTAssertNil(store.load().cursorSessionToken)
-    }
-
-    func testCursorFallsBackToCLIThenEnvironment() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let store = ConnectedServiceCredentialsStore(directoryURL: directory)
-        let session = makeSession()
-        var connectAuth: String?
-        var cookieAuth: String?
-
-        ConnectedMockURLProtocol.handler = { request in
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: nil
-            )!
-            let path = request.url?.path ?? ""
-            if path.contains("GetCurrentPeriodUsage") {
-                connectAuth = request.value(forHTTPHeaderField: "Authorization")
-                return (response, Data(#"{"planUsage":{"autoPercentUsed":1,"apiPercentUsed":2}}"#.utf8))
-            }
-            if path.contains("GetPlanInfo") {
-                return (
-                    response,
-                    Data(#"{"planInfo":{"planName":"Pro","includedAmountCents":2000,"price":"$20/mo"}}"#.utf8)
-                )
-            }
-            if path.contains("GetSandUsageStatus") {
-                return (response, Data(Self.grokBotUsageJSON.utf8))
-            }
-            if path == "/cursor" {
-                cookieAuth = request.value(forHTTPHeaderField: "Cookie")
-                return (response, Data(#"{"planUsage":{"autoPercentUsed":3,"apiPercentUsed":4}}"#.utf8))
-            }
-            throw URLError(.badURL)
-        }
-
-        let cliService = makeService(
-            session: session,
-            cursorEndpoint: URL(string: "https://example.com/cursor")!,
-            credentialsStore: store,
-            environment: ["CURSOR_SESSION_TOKEN": "env-cursor"],
-            cursorKeychainRunner: { _, _ in "cli-cursor" }
-        )
-        await cliService.fetchCursorUsage()
-        XCTAssertEqual(cliService.cursorCredentialSource, .cursorCLI)
-        XCTAssertEqual(connectAuth, "Bearer cli-cursor")
-        XCTAssertNil(cookieAuth)
-
-        connectAuth = nil
-        let envService = makeService(
-            session: session,
-            cursorEndpoint: URL(string: "https://example.com/cursor")!,
-            credentialsStore: store,
-            environment: ["CURSOR_SESSION_TOKEN": "env-cursor"],
-            cursorKeychainRunner: { _, _ in "" }
-        )
-        await envService.fetchCursorUsage()
-        XCTAssertEqual(envService.cursorCredentialSource, .environment)
-        XCTAssertEqual(cookieAuth, "WorkosCursorSessionToken=env-cursor")
-        XCTAssertNil(envService.cursorPlanInfo)
-    }
-
-    func testCursorCLIUsesConnectRequestAndFetchesPlanInfoOncePerHour() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let store = ConnectedServiceCredentialsStore(directoryURL: directory)
-        let session = makeSession()
-        let exp = Date().addingTimeInterval(9 * 86_400)
-        let cliToken = try makeUnsignedJWT(payloadJSON: #"{"exp":\#(Int(exp.timeIntervalSince1970))}"#)
-
-        var usagePaths: [String] = []
-        var planInfoCount = 0
-        ConnectedMockURLProtocol.handler = { request in
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: nil
-            )!
-            let path = request.url?.path ?? ""
-            usagePaths.append(path)
-            if path.contains("GetCurrentPeriodUsage") {
-                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer \(cliToken)")
-                XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
-                return (response, Data(#"{"planUsage":{"autoPercentUsed":1,"apiPercentUsed":2}}"#.utf8))
-            }
-            if path.contains("GetPlanInfo") {
-                planInfoCount += 1
-                return (
-                    response,
-                    Data(#"{"planInfo":{"planName":"Pro","includedAmountCents":2000,"price":"$20/mo"}}"#.utf8)
-                )
-            }
-            if path.contains("GetSandUsageStatus") {
-                return (response, Data(Self.grokBotUsageJSON.utf8))
-            }
-            throw URLError(.badURL)
-        }
-
-        let service = makeService(
-            session: session,
-            credentialsStore: store,
-            cursorKeychainRunner: { _, _ in cliToken },
-            planInfoInterval: 3600
-        )
-
-        await service.fetchCursorUsage()
-        await service.fetchCursorUsage()
-
-        XCTAssertEqual(service.cursorCredentialSource, .cursorCLI)
-        XCTAssertEqual(service.cursorUsage?.planUsage?.apiPercentUsed, 2)
-        XCTAssertEqual(service.cursorPlanInfo?.planInfo?.planName, "Pro")
-        XCTAssertEqual(planInfoCount, 1)
-        XCTAssertEqual(
-            usagePaths.filter { $0.contains("GetCurrentPeriodUsage") }.count,
-            2
-        )
-        XCTAssertEqual(
-            service.cursorTokenExpiry?.timeIntervalSince1970 ?? -1,
-            Double(Int(exp.timeIntervalSince1970)),
-            accuracy: 0.5
-        )
-    }
-
-    func testFailedCursorPlanInfoIsThrottledToOncePerHour() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let store = ConnectedServiceCredentialsStore(directoryURL: directory)
-        let session = makeSession()
-        var planInfoCount = 0
-
-        ConnectedMockURLProtocol.handler = { request in
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: nil
-            )!
-            let path = request.url?.path ?? ""
-            if path.contains("GetCurrentPeriodUsage") {
-                return (response, Data(#"{"planUsage":{"autoPercentUsed":1,"apiPercentUsed":2}}"#.utf8))
-            }
-            if path.contains("GetPlanInfo") {
-                planInfoCount += 1
-                let failure = HTTPURLResponse(
-                    url: request.url!,
-                    statusCode: 500,
-                    httpVersion: nil,
-                    headerFields: nil
-                )!
-                return (failure, Data())
-            }
-            if path.contains("GetSandUsageStatus") {
-                return (response, Data(Self.grokBotUsageJSON.utf8))
-            }
-            throw URLError(.badURL)
-        }
-
-        let service = makeService(
-            session: session,
-            credentialsStore: store,
-            cursorKeychainRunner: { _, _ in "cli-cursor" },
-            planInfoInterval: 3600
-        )
-
-        await service.fetchCursorUsage()
-        await service.fetchCursorUsage()
-        await service.fetchCursorUsage()
-
-        XCTAssertEqual(planInfoCount, 1)
-        XCTAssertNil(service.cursorPlanInfo)
-        XCTAssertEqual(service.cursorUsage?.planUsage?.apiPercentUsed, 2)
-        XCTAssertNil(service.cursorError)
-    }
-
-    func testCursorCLIRefreshPublishesGrokBotAndWritesSnapshotWithoutTotal() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let store = ConnectedServiceCredentialsStore(directoryURL: directory)
-        let snapshotDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let snapshotStore = UsageSnapshotStore(directory: snapshotDirectory)
-        let session = makeSession()
-
-        ConnectedMockURLProtocol.handler = { request in
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: nil
-            )!
-            let path = request.url?.path ?? ""
-            if path.contains("GetCurrentPeriodUsage") {
-                return (
-                    response,
-                    Data(#"{"planUsage":{"autoPercentUsed":1,"apiPercentUsed":2,"totalPercentUsed":20.3}}"#.utf8)
-                )
-            }
-            if path.contains("GetPlanInfo") {
-                return (
-                    response,
-                    Data(#"{"planInfo":{"planName":"Pro","includedAmountCents":2000,"price":"$20/mo"}}"#.utf8)
-                )
-            }
-            if path.contains("GetSandUsageStatus") {
-                return (response, Data(Self.grokBotUsageJSON.utf8))
-            }
-            throw URLError(.badURL)
-        }
-
-        let service = makeService(
-            session: session,
-            credentialsStore: store,
-            cursorKeychainRunner: { _, _ in "cli-cursor" }
-        )
-        service.snapshotStore = snapshotStore
-        await service.fetchCursorUsage()
-
-        XCTAssertEqual(service.cursorGrokBotUsage?.usagePercent, 0.059292)
-        XCTAssertEqual(service.cursorGrokBotUsage?.grokPlanLabel, "Grok Bot Plan")
-        XCTAssertNil(service.cursorError)
-
-        let snapshot = try XCTUnwrap(snapshotStore.currentSnapshot().providers["cursor"])
-        XCTAssertEqual(snapshot.metrics.map(\.id), ["models", "api", "grok_bot"])
-        let grok = try XCTUnwrap(snapshot.metrics.first { $0.id == "grok_bot" })
-        XCTAssertEqual(grok.percentUsed, 0.059292)
-        XCTAssertEqual(grok.resetInterval, 7 * 24 * 60 * 60)
-        let grokResetsAt = try XCTUnwrap(grok.resetsAt)
-        let expectedReset = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-09-16T18:11:18Z"))
-        XCTAssertEqual(grokResetsAt.timeIntervalSince1970, expectedReset.timeIntervalSince1970, accuracy: 1)
-        XCTAssertEqual(snapshot.plan?.usedAmountCents, 406)
-        XCTAssertEqual(snapshot.plan?.includedAmountCents, 2000)
-    }
-
-    func testCursorGrokBotHTTP500LeavesUsageIntactAndClearsGrokBot() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let store = ConnectedServiceCredentialsStore(directoryURL: directory)
-        let session = makeSession()
-
-        ConnectedMockURLProtocol.handler = { request in
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: nil
-            )!
-            let path = request.url?.path ?? ""
-            if path.contains("GetCurrentPeriodUsage") {
-                return (response, Data(#"{"planUsage":{"autoPercentUsed":1,"apiPercentUsed":2}}"#.utf8))
-            }
-            if path.contains("GetPlanInfo") {
-                return (
-                    response,
-                    Data(#"{"planInfo":{"planName":"Pro","includedAmountCents":2000,"price":"$20/mo"}}"#.utf8)
-                )
-            }
-            if path.contains("GetSandUsageStatus") {
-                let failure = HTTPURLResponse(
-                    url: request.url!,
-                    statusCode: 500,
-                    httpVersion: nil,
-                    headerFields: nil
-                )!
-                return (failure, Data())
-            }
-            throw URLError(.badURL)
-        }
-
-        let service = makeService(
-            session: session,
-            credentialsStore: store,
-            cursorKeychainRunner: { _, _ in "cli-cursor" }
-        )
-        await service.fetchCursorUsage()
-
-        XCTAssertNotNil(service.cursorUsage)
-        XCTAssertEqual(service.cursorUsage?.planUsage?.apiPercentUsed, 2)
-        XCTAssertNil(service.cursorError)
-        XCTAssertNil(service.cursorGrokBotUsage)
-    }
-
     func testUnauthorizedCopyDependsOnCredentialSource() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -1174,27 +760,6 @@ final class ConnectedUsageServiceTests: XCTestCase {
             cli.openAIError,
             "Codex login expired. Run any codex command or `codex login` to refresh."
         )
-
-        let cursorCLI = makeService(
-            session: session,
-            credentialsStore: store,
-            cursorKeychainRunner: { _, _ in "cursor-cli-token" }
-        )
-        await cursorCLI.fetchCursorUsage()
-        XCTAssertEqual(
-            cursorCLI.cursorError,
-            "Cursor CLI login expired. Run `cursor-agent login`."
-        )
-
-        try store.save(ConnectedServiceCredentials(cursorSessionToken: "pasted-cursor"))
-        let cursorPasted = makeService(
-            session: session,
-            cursorEndpoint: URL(string: "https://example.com/cursor")!,
-            credentialsStore: store
-        )
-        await cursorPasted.fetchCursorUsage()
-        XCTAssertEqual(cursorPasted.cursorError?.contains("Cursor session expired"), true)
-        XCTAssertEqual(cursorPasted.cursorError?.contains("Settings"), true)
     }
 
     // MARK: - Use reset (#56)
@@ -1459,46 +1024,6 @@ final class ConnectedUsageServiceTests: XCTestCase {
                 nextExpiry: service.availableResetCredits.first?.expiresAtDate
             )?.hasPrefix("3 banked"),
             true
-        )
-    }
-
-    /// Cursor credential source stays known when the usage endpoint fails.
-    func testCursorSourceSurvivesUsageFetchFailure() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let store = ConnectedServiceCredentialsStore(directoryURL: directory)
-        try store.save(ConnectedServiceCredentials(cursorSessionToken: "pasted-cursor"))
-        let session = makeSession()
-
-        ConnectedMockURLProtocol.handler = { request in
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 401,
-                httpVersion: nil,
-                headerFields: nil
-            )!
-            if request.url?.path == "/cursor" {
-                return (response, Data(#"{"error":"unauthorized"}"#.utf8))
-            }
-            throw URLError(.badURL)
-        }
-
-        let service = makeService(
-            session: session,
-            cursorEndpoint: URL(string: "https://example.com/cursor")!,
-            credentialsStore: store
-        )
-        await service.fetchCursorUsage()
-
-        XCTAssertNil(service.cursorUsage)
-        XCTAssertNotNil(service.cursorError)
-        XCTAssertEqual(service.cursorCredentialSource, .pasted)
-        XCTAssertEqual(
-            UsageDetailRows.cursorSourceLine(
-                source: service.cursorCredentialSource,
-                tokenExpiry: service.cursorTokenExpiry
-            ),
-            "Source: pasted cookie"
         )
     }
 
@@ -1787,81 +1312,11 @@ final class ConnectedUsageServiceTests: XCTestCase {
         XCTAssertEqual(openAIHits, 3, "Scheduled poll must still honour backoff")
     }
 
-    func testCursorScheduledFetchDebouncesWhenFresh() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let store = ConnectedServiceCredentialsStore(directoryURL: directory)
-        try store.save(ConnectedServiceCredentials(cursorSessionToken: "cursor-token"))
-
-        var cursorHits = 0
-        ConnectedMockURLProtocol.handler = { request in
-            cursorHits += 1
-            XCTAssertEqual(request.timeoutInterval, PollingBackoff.usageRequestTimeout)
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: nil
-            )!
-            return (response, Data(#"{"planUsage":{"autoPercentUsed":1,"apiPercentUsed":2}}"#.utf8))
-        }
-
-        let service = makeService(
-            cursorEndpoint: URL(string: "https://example.com/cursor")!,
-            credentialsStore: store
-        )
-
-        await service.fetchCursorUsage(force: true)
-        XCTAssertEqual(cursorHits, 1)
-        await service.fetchCursorUsage(force: false)
-        XCTAssertEqual(cursorHits, 1)
-        await service.fetchCursorUsage(force: true)
-        XCTAssertEqual(cursorHits, 2)
-    }
-
-    func testManualCursorFetchIsSingleFlight() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let store = ConnectedServiceCredentialsStore(directoryURL: directory)
-        try store.save(ConnectedServiceCredentials(cursorSessionToken: "cursor-token"))
-
-        let requestStarted = ConnectedAsyncGate()
-        let releaseResponse = DispatchSemaphore(value: 0)
-        var cursorHits = 0
-        ConnectedMockURLProtocol.handler = { request in
-            cursorHits += 1
-            Task { await requestStarted.open() }
-            let waited = releaseResponse.wait(timeout: .now() + 5)
-            precondition(waited == .success, "cursor response was not released")
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: nil
-            )!
-            return (response, Data(#"{"planUsage":{"autoPercentUsed":1,"apiPercentUsed":2}}"#.utf8))
-        }
-
-        let service = makeService(
-            cursorEndpoint: URL(string: "https://example.com/cursor")!,
-            credentialsStore: store
-        )
-
-        async let first: Void = service.fetchCursorUsage(force: true)
-        async let second: Void = service.fetchCursorUsage(force: true)
-        await requestStarted.wait()
-        XCTAssertEqual(cursorHits, 1)
-        releaseResponse.signal()
-        _ = await (first, second)
-        XCTAssertEqual(cursorHits, 1)
-        XCTAssertEqual(service.cursorUsage?.planUsage?.apiPercentUsed, 2)
-    }
-
     func testFetchAllIncrementsPollCompletionCountOnFailure() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let store = ConnectedServiceCredentialsStore(directoryURL: directory)
-        try store.save(ConnectedServiceCredentials(cursorSessionToken: "cursor-token"))
+        try store.save(ConnectedServiceCredentials(elevenLabsAPIKey: "elevenlabs-key"))
 
         ConnectedMockURLProtocol.handler = { request in
             let response = HTTPURLResponse(
@@ -1874,14 +1329,13 @@ final class ConnectedUsageServiceTests: XCTestCase {
         }
 
         let service = makeService(
-            cursorEndpoint: URL(string: "https://example.com/cursor")!,
             credentialsStore: store
         )
 
         XCTAssertEqual(service.pollCompletionCount, 0)
         await service.fetchAll(force: true)
         XCTAssertEqual(service.pollCompletionCount, 1)
-        XCTAssertNotNil(service.cursorError)
+        XCTAssertNotNil(service.elevenLabsError)
     }
 
     func testFetchOpenAIKeepsSparkRowsWithoutChangingPrimary() async throws {
@@ -1941,45 +1395,28 @@ final class ConnectedUsageServiceTests: XCTestCase {
         )
     }
 
-    private static let grokBotUsageJSON = """
-    {
-      "currentPeriodStart": "2026-09-09T18:11:18.164Z",
-      "nextResetTimestampUtc": "2026-09-16T18:11:18.164Z",
-      "usagePercent": 0.059292,
-      "hasAvailableUsage": true,
-      "hasNonZeroIncludedLimit": true,
-      "upgradeRecommendation": { "cta": { "label": "Upgrade to Pro+", "url": { "url": "https://cursor.com/api/auth/checkoutDeepControl?tier=pro_plus" } }, "supportingText": "Get $500 of Grok Bot usage each week with Pro+", "kind": "upgrade-to-pro-plus-for-more-usage" },
-      "upgradeRecommendations": [ { "cta": { "label": "Upgrade to Pro+", "url": { "url": "https://cursor.com/api/auth/checkoutDeepControl?tier=pro_plus" } }, "supportingText": "Get $500 of Grok Bot usage each week with Pro+", "kind": "upgrade-to-pro-plus-for-more-usage" } ],
-      "onDemandSettings": { "visible": true, "eligible": true, "enabled": true, "dashboardUrl": "https://cursor.com/dashboard/spending?for=github%7Cuser_01JK3XWYQN4HYNH2TDCD21GTD8" },
-      "grokPlanLabel": "Grok Bot Plan"
-    }
-    """
-
     private func makeService(
         session: URLSession? = nil,
-        cursorEndpoint: URL = URL(string: "https://example.com/cursor")!,
         openAIUsageEndpoint: URL = URL(string: "https://example.com/openai")!,
         openAIResetCreditsEndpoint: URL = URL(string: "https://example.com/credits")!,
         elevenLabsSubscriptionEndpoint: URL = URL(string: "https://example.com/elevenlabs")!,
         credentialsStore: ConnectedServiceCredentialsStore,
         environment: [String: String] = [:],
         codexAuthLoader: (() -> CodexCLICredentials?)? = nil,
-        cursorKeychainRunner: CursorCLIKeychain.Runner? = nil,
-        planInfoInterval: TimeInterval = 3600,
         resetCreditRedeemer: OpenAIResetCreditRedeemer? = nil,
         lowPowerModeEnabled: @escaping () -> Bool = { false }
     ) -> ConnectedUsageService {
         ConnectedUsageService(
             session: session ?? makeSession(),
-            cursorEndpoint: cursorEndpoint,
             openAIUsageEndpoint: openAIUsageEndpoint,
             openAIResetCreditsEndpoint: openAIResetCreditsEndpoint,
             elevenLabsSubscriptionEndpoint: elevenLabsSubscriptionEndpoint,
             credentialsStore: credentialsStore,
             environment: environment,
             codexAuthLoader: codexAuthLoader ?? { nil },
-            cursorKeychainRunner: cursorKeychainRunner ?? { _, _ in "" },
-            planInfoInterval: planInfoInterval,
+            // An empty folder, so a test never reads this Mac's own T3 Code files.
+            t3CodeDirectory: FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString, isDirectory: true),
             resetCreditRedeemer: resetCreditRedeemer,
             lowPowerModeEnabled: lowPowerModeEnabled
         )

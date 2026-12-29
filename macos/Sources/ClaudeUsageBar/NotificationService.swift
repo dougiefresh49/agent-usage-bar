@@ -64,6 +64,34 @@ private class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     }
 }
 
+/// Finds the T3 Code windows that crossed their threshold since the last read.
+struct T3CodeAlerts {
+    var previous: [String: Double] = [:]
+
+    /// A window that has reset forgets its last percent, so the new window can alert again.
+    mutating func crossed(
+        _ source: T3CodeProvider,
+        windows: [T3CodeWindow],
+        thresholds: [String: Int],
+        now: Date
+    ) -> [ThresholdAlert] {
+        windows.compactMap { window in
+            let id = source.metricID(window.info)
+            let last = previous[id] ?? 0
+            let current = window.currentPercent(now: now)
+            previous[id] = current
+            guard let current else { return nil }
+            return crossedPercentageThreshold(
+                threshold: thresholds[id] ?? 0,
+                previous: last,
+                current: current,
+                provider: source.provider.settingsName,
+                window: window.info.label
+            )
+        }
+    }
+}
+
 @MainActor
 class NotificationService: ObservableObject {
     /// 0 = off, 5–100 = alert when window reaches this %.
@@ -73,18 +101,15 @@ class NotificationService: ObservableObject {
     @Published private(set) var openAIWeeklyThreshold: Int
     /// 0 = off, 1–10 = alert when available reset credits drop to this count.
     @Published private(set) var openAIResetCreditsThreshold: Int
-    @Published private(set) var cursorAPIThreshold: Int
-    @Published private(set) var cursorAutoThreshold: Int
-    @Published private(set) var cursorCreditThreshold: Int
+    /// Percent thresholds for the windows read from T3 Code, by metric id.
+    @Published private(set) var t3CodeThresholds: [String: Int]
 
     private var previousClaudeSession: Double?
     private var previousClaudeSevenDay: Double?
     private var previousClaudeFable: Double?
     private var previousOpenAIWeekly: Double?
     private var previousOpenAIResetCredits: Int?
-    private var previousCursorAPI: Double?
-    private var previousCursorAuto: Double?
-    private var previousCursorCredit: Double?
+    private var t3CodeAlerts = T3CodeAlerts()
     private let delegate = NotificationDelegate()
 
     init() {
@@ -99,9 +124,12 @@ class NotificationService: ObservableObject {
         claudeFableThreshold = Self.load("notificationThresholdClaudeFable")
         openAIWeeklyThreshold = Self.load("notificationThresholdOpenAIWeekly")
         openAIResetCreditsThreshold = Self.load("notificationThresholdOpenAIResetCredits")
-        cursorAPIThreshold = Self.load("notificationThresholdCursorAPI")
-        cursorAutoThreshold = Self.load("notificationThresholdCursorAuto")
-        cursorCreditThreshold = Self.load("notificationThresholdCursorCredit")
+        t3CodeThresholds = Dictionary(uniqueKeysWithValues: T3CodeProvider.allCases.flatMap { source in
+            source.windows.map {
+                let id = source.metricID($0)
+                return (id, Self.load(Self.t3CodeThresholdKey(id)))
+            }
+        })
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().delegate = delegate
         }
@@ -142,25 +170,15 @@ class NotificationService: ObservableObject {
         if openAIResetCreditsThreshold > 0 { requestPermission() }
     }
 
-    func setCursorAPIThreshold(_ value: Int) {
-        cursorAPIThreshold = clampPercent(value)
-        persist(cursorAPIThreshold, key: "notificationThresholdCursorAPI")
-        previousCursorAPI = nil
-        if cursorAPIThreshold > 0 { requestPermission() }
+    func setT3CodeThreshold(_ value: Int, for metricID: String) {
+        t3CodeThresholds[metricID] = clampPercent(value)
+        persist(clampPercent(value), key: Self.t3CodeThresholdKey(metricID))
+        t3CodeAlerts.previous[metricID] = nil
+        if clampPercent(value) > 0 { requestPermission() }
     }
 
-    func setCursorAutoThreshold(_ value: Int) {
-        cursorAutoThreshold = clampPercent(value)
-        persist(cursorAutoThreshold, key: "notificationThresholdCursorAuto")
-        previousCursorAuto = nil
-        if cursorAutoThreshold > 0 { requestPermission() }
-    }
-
-    func setCursorCreditThreshold(_ value: Int) {
-        cursorCreditThreshold = clampPercent(value)
-        persist(cursorCreditThreshold, key: "notificationThresholdCursorCredit")
-        previousCursorCredit = nil
-        if cursorCreditThreshold > 0 { requestPermission() }
+    private static func t3CodeThresholdKey(_ metricID: String) -> String {
+        "notificationThreshold.\(metricID)"
     }
 
     func requestPermission() {
@@ -255,52 +273,8 @@ class NotificationService: ObservableObject {
         }
     }
 
-    func checkCursor(apiPercent: Double?, autoPercent: Double?, creditPercent: Double?) {
-        var alerts = [ThresholdAlert]()
-
-        if let apiPercent {
-            let previous = previousCursorAPI ?? 0
-            defer { previousCursorAPI = apiPercent }
-            if let alert = crossedPercentageThreshold(
-                threshold: cursorAPIThreshold,
-                previous: previous,
-                current: apiPercent,
-                provider: "Cursor",
-                window: "API"
-            ) {
-                alerts.append(alert)
-            }
-        }
-
-        if let autoPercent {
-            let previous = previousCursorAuto ?? 0
-            defer { previousCursorAuto = autoPercent }
-            if let alert = crossedPercentageThreshold(
-                threshold: cursorAutoThreshold,
-                previous: previous,
-                current: autoPercent,
-                provider: "Cursor",
-                window: "Auto"
-            ) {
-                alerts.append(alert)
-            }
-        }
-
-        if let creditPercent {
-            let previous = previousCursorCredit ?? 0
-            defer { previousCursorCredit = creditPercent }
-            if let alert = crossedPercentageThreshold(
-                threshold: cursorCreditThreshold,
-                previous: previous,
-                current: creditPercent,
-                provider: "Cursor",
-                window: "Credit"
-            ) {
-                alerts.append(alert)
-            }
-        }
-
-        for alert in alerts {
+    func checkT3Code(_ source: T3CodeProvider, windows: [T3CodeWindow], now: Date) {
+        for alert in t3CodeAlerts.crossed(source, windows: windows, thresholds: t3CodeThresholds, now: now) {
             sendNotification(alert)
         }
     }

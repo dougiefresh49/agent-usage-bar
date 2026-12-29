@@ -183,9 +183,11 @@ final class DeviceSyncPayloadTests: XCTestCase {
                 claudeFable: 80,
                 openAIWeekly: 80,
                 openAIResetCredits: 1,
-                cursorAPI: 80,
-                cursorAuto: 80,
-                cursorCredit: 80
+                grokWeekly: 80,
+                antigravityGeminiSession: 75,
+                antigravityGeminiWeekly: 80,
+                antigravityClaudeGPTSession: 0,
+                antigravityClaudeGPTWeekly: 0
             )
         )
         let encoded = try JSONEncoder.deviceSyncEncoder.encode(payload)
@@ -197,6 +199,9 @@ final class DeviceSyncPayloadTests: XCTestCase {
         XCTAssertNil(object["connections"])
         let appearance = try XCTUnwrap(object["appearance"] as? [String: Any])
         XCTAssertEqual(appearance["fillMode"] as? String, "drain")
+        let notifications = try XCTUnwrap(object["notifications"] as? [String: Any])
+        XCTAssertEqual(notifications["grokWeekly"] as? Int, 80)
+        XCTAssertEqual(notifications["antigravityGeminiSession"] as? Int, 75)
         XCTAssertEqual(payload.version, 1)
     }
 
@@ -204,7 +209,6 @@ final class DeviceSyncPayloadTests: XCTestCase {
         let payload = DeviceSyncPayload(
             connections: DeviceSyncConnections(
                 openAISessionToken: "session",
-                cursorSessionToken: nil,
                 elevenLabsAPIKey: nil
             )
         )
@@ -223,8 +227,7 @@ final class DeviceSyncPayloadTests: XCTestCase {
             connections: DeviceSyncConnections(
                 openAISessionToken: "session",
                 codexAccessToken: "codex-access",
-                codexAccountId: "acct-1",
-                cursorAccessToken: "cursor-access"
+                codexAccountId: "acct-1"
             )
         )
         let encoded = try JSONEncoder.deviceSyncEncoder.encode(payload)
@@ -234,8 +237,7 @@ final class DeviceSyncPayloadTests: XCTestCase {
         XCTAssertEqual(decoded.version, 2)
         XCTAssertEqual(decoded.connections?.codexAccessToken, "codex-access")
         XCTAssertEqual(decoded.connections?.codexAccountId, "acct-1")
-        XCTAssertEqual(decoded.connections?.cursorAccessToken, "cursor-access")
-        XCTAssertEqual(decoded.connections?.count, 4)
+        XCTAssertEqual(decoded.connections?.count, 3)
     }
 
     func testV2PayloadRoundTripsThroughEnvelopeCrypto() throws {
@@ -250,8 +252,7 @@ final class DeviceSyncPayloadTests: XCTestCase {
         let payload = DeviceSyncPayload(
             connections: DeviceSyncConnections(
                 codexAccessToken: "codex-secret",
-                codexAccountId: "acct",
-                cursorAccessToken: "cursor-secret"
+                codexAccountId: "acct"
             )
         )
 
@@ -264,7 +265,6 @@ final class DeviceSyncPayloadTests: XCTestCase {
         let encodedEnvelope = try JSONEncoder().encode(envelope)
         let envelopeText = String(decoding: encodedEnvelope, as: UTF8.self)
         XCTAssertFalse(envelopeText.contains("codex-secret"))
-        XCTAssertFalse(envelopeText.contains("cursor-secret"))
 
         let key = DeviceSyncCrypto.key(
             sharedSecret: deviceSecret,
