@@ -692,7 +692,7 @@ enum UsagePresentationMetrics {
                     kind: .percentage(nil),
                     resetDate: nil,
                     resetInterval: nil,
-                    note: "Reset since T3 Code checked"
+                    note: "This window has reset since T3 Code last checked. Open T3 Code to update it."
                 )
             }
             return percentageMetric(

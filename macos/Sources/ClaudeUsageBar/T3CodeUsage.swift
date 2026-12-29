@@ -87,7 +87,7 @@ enum T3CodeUsage: Equatable {
         let name = source.provider.settingsName
         let url = directory.appendingPathComponent(source.fileName)
         guard FileManager.default.fileExists(atPath: url.path) else {
-            return .unknown("Unknown: T3 Code has no saved usage for \(name) on this Mac.")
+            return .unknown("Unknown: \(name) usage comes from T3 Code, a separate app, and T3 Code hasn't saved any on your Mac.")
         }
         guard let data = try? Data(contentsOf: url),
               let file = try? JSONDecoder().decode(T3CodeCacheFile.self, from: data) else {

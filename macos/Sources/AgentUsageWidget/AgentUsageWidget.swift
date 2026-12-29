@@ -883,10 +883,11 @@ private struct AdditionalMetricCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(metric.compactLabel)
+            Text(metric.label)
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .lineLimit(2)
             Text(metric.displayValue)
                 .font(.system(size: 11, weight: .bold))
                 .monospacedDigit()
@@ -1028,9 +1029,9 @@ private struct OverviewGridView: View {
     var body: some View {
         LazyVGrid(
             columns: [
-                GridItem(.flexible(), spacing: 7),
-                GridItem(.flexible(), spacing: 7),
-                GridItem(.flexible(), spacing: 7)
+                GridItem(.flexible(), spacing: 7, alignment: .top),
+                GridItem(.flexible(), spacing: 7, alignment: .top),
+                GridItem(.flexible(), spacing: 7, alignment: .top)
             ],
             spacing: 7
         ) {
@@ -1043,7 +1044,45 @@ private struct OverviewGridView: View {
                 )
             }
         }
-        .widgetSurface(padding: 12)
+        .widgetSurface(padding: 10)
+    }
+}
+
+/// One full-width row per window, as in the app's own overview. Every card uses the same sizes.
+private struct OverviewMetricRows: View {
+    let metrics: [WidgetUsageMetric]
+
+    var body: some View {
+        VStack(spacing: 3) {
+            ForEach(metrics.prefix(2)) { metric in
+                VStack(spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        Text(metric.compactLabel)
+                            .font(.system(size: 8, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        Text(metric.compactValue)
+                            .font(.system(size: 10, weight: .semibold))
+                            .monospacedDigit()
+                    }
+                    .lineLimit(1)
+
+                    if let progress = metric.progress {
+                        GeometryReader { proxy in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(.primary.opacity(0.18))
+                                if progress > 0 {
+                                    Capsule()
+                                        .fill(usageColor(progress))
+                                        .frame(width: max(3, proxy.size.width * progress))
+                                }
+                            }
+                        }
+                        .frame(height: 3)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1054,14 +1093,26 @@ private struct OverviewCard: View {
     let isPreferred: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            WidgetHeader(provider: provider, caption: caption, compact: true)
+        VStack(alignment: .leading, spacing: 4) {
+            // One size for every card, small enough for "Antigravity" beside its age.
+            HStack(spacing: 3) {
+                Image(systemName: provider.systemImage)
+                    .foregroundStyle(.secondary)
+                Text(provider.name)
+                Spacer(minLength: 0)
+                if let caption {
+                    Text(caption)
+                        .font(.system(size: 8))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.system(size: 9.5, weight: .semibold))
+            .lineLimit(1)
             if data?.metrics.isEmpty == true, provider.comesFromT3Code {
                 UnknownProviderUsage(compact: true)
             } else if let data {
-                MetricCapsule(
-                    metrics: WidgetMetricSelection.topMetrics(for: provider, in: data),
-                    compact: true
+                OverviewMetricRows(
+                    metrics: WidgetMetricSelection.topMetrics(for: provider, in: data)
                 )
             } else {
                 Text("Connect")
@@ -1070,8 +1121,8 @@ private struct OverviewCard: View {
                     .frame(maxHeight: .infinity)
             }
         }
-        .padding(7)
-        .frame(maxWidth: .infinity, minHeight: 63, alignment: .topLeading)
+        .padding(6)
+        .frame(maxWidth: .infinity, minHeight: 69, alignment: .topLeading)
         .background(
             isPreferred ? Color.accentColor.opacity(0.11) : Color.primary.opacity(0.045),
             in: RoundedRectangle(cornerRadius: 9)

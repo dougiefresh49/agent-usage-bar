@@ -68,7 +68,7 @@ enum class UsageProvider(
 ) {
     CLAUDE("Claude", "Claude", "https://claude.ai/new#settings/usage"),
     OPENAI("OpenAI / Codex", "Codex", "https://chatgpt.com/#settings/Usage"),
-    GROK("Grok Build", "Grok", null, readsFromT3Code = true),
+    GROK("Grok Build", "Grok Build", null, readsFromT3Code = true),
     ANTIGRAVITY("Antigravity", "Antigravity", null, readsFromT3Code = true),
     ELEVENLABS("ElevenLabs", "11Labs", "https://elevenlabs.io/app/subscription/"),
 }
@@ -220,12 +220,12 @@ object UsageMetricPreferences {
         }
     }
 
-    /** Compact labels for the T3 Code windows, matching the snapshot's `shortLabel`. */
+    /** Compact labels for the T3 Code windows, for rows too narrow for the full label. */
     fun t3CodeShortLabel(metricID: String): String? = when (metricID) {
         GROK_WEEKLY, ANTIGRAVITY_GEMINI_WEEKLY -> "7d"
         ANTIGRAVITY_GEMINI_FIVE_HOUR -> "5h"
-        ANTIGRAVITY_CLAUDE_GPT_FIVE_HOUR -> "C5h"
-        ANTIGRAVITY_CLAUDE_GPT_WEEKLY -> "C7d"
+        ANTIGRAVITY_CLAUDE_GPT_FIVE_HOUR -> "C+G 5h"
+        ANTIGRAVITY_CLAUDE_GPT_WEEKLY -> "C+G 7d"
         else -> null
     }
 
@@ -360,7 +360,7 @@ data class ProviderUsageState(
                     metric.copy(
                         percentUsed = null,
                         resetsAtEpochMs = null,
-                        detail = "Reset since T3 Code checked",
+                        detail = "This window has reset since T3 Code last checked. Open T3 Code to update it.",
                         hasReset = true,
                     )
                 }

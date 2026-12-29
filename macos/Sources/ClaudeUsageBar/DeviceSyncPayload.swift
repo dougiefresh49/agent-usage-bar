@@ -26,6 +26,10 @@ struct DeviceSyncNotifications: Codable, Equatable {
     let antigravityGeminiWeekly: Int
     let antigravityClaudeGPTSession: Int
     let antigravityClaudeGPTWeekly: Int
+    // Phone apps from before Cursor was removed reject alerts that lack these keys.
+    private(set) var cursorAPI = 0
+    private(set) var cursorAuto = 0
+    private(set) var cursorCredit = 0
 }
 
 struct DeviceSyncConnections: Codable, Equatable {

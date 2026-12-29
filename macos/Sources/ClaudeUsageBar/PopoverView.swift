@@ -15,11 +15,21 @@ struct PopoverView: View {
     private var fillModeRaw = UsagePresentationDefaults.fillMode.rawValue
     @State private var selectedProvider: UsageProvider = .claude
     @State private var detailContentHeight: CGFloat = 0
+    @State private var overviewHeight: CGFloat = 0
     /// Presented from the popover root so an outside click that dismisses the
     /// MenuBarExtra cannot leave a pending confirm dialog for the next open.
     @State private var isConfirmingReset = false
 
+    private static let maxHeight: CGFloat = 720
     private static let maxDetailHeight: CGFloat = 460
+    /// Title, divider, footer, spacing and padding at the largest text size.
+    private static let chromeHeight: CGFloat = 165
+
+    /// The details scroll in whatever the provider cards leave, so the title and footer always fit.
+    private var detailHeight: CGFloat {
+        let available = Self.maxHeight - Self.chromeHeight - overviewHeight
+        return min(max(detailContentHeight, 1), Self.maxDetailHeight, max(available, 160))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -48,6 +58,15 @@ struct PopoverView: View {
                     selectedProvider: $selectedProvider,
                     textSize: usageTextSize
                 )
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.preference(
+                            key: OverviewHeightKey.self,
+                            value: proxy.size.height
+                        )
+                    }
+                )
+                .onPreferenceChange(OverviewHeightKey.self) { overviewHeight = $0 }
 
                 Divider()
 
@@ -103,14 +122,14 @@ struct PopoverView: View {
                 // MenuBarExtra's window measures content at its minimum size, and a
                 // ScrollView's minimum height is 0 — an explicit height keeps it from
                 // collapsing while still scrolling once content exceeds the cap.
-                .frame(height: min(max(detailContentHeight, 1), Self.maxDetailHeight))
+                .frame(height: detailHeight)
 
                 footer
             }
         }
         .padding()
         .frame(width: 390)
-        .frame(maxHeight: 720)
+        .frame(maxHeight: Self.maxHeight)
         .environment(\.usageTextSize, usageTextSize)
         .environment(\.usageFillMode, usageFillMode)
         .dynamicTypeSize(usageTextSize.dynamicTypeSize)
@@ -323,6 +342,13 @@ private struct DetailContentHeightKey: PreferenceKey {
     }
 }
 
+private struct OverviewHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 private struct ProviderSummary {
     let provider: UsageProvider
     let isConfigured: Bool
@@ -443,14 +469,14 @@ private struct ProviderSummaryCard: View {
                     if case .unknown? = summary.t3CodeUsage {
                         statusLabel("Unknown", color: .secondary)
                     } else if summary.metrics.contains(where: { $0.note != nil }) {
-                        statusLabel("Reset", color: .secondary)
+                        statusLabel("Window reset", color: .secondary)
                     } else if summary.error != nil {
                         statusLabel("Check account", color: .red)
                     } else {
                         statusLabel("Loading…", color: .secondary)
                     }
                 } else {
-                    CompactMetricCapsule(metrics: summary.metrics)
+                    OverviewMetricRows(metrics: summary.metrics)
                 }
 
                 if case .known(let checkedAt, _)? = summary.t3CodeUsage {
@@ -489,7 +515,7 @@ private struct ProviderSummaryCard: View {
                 .fill(color)
                 .frame(width: 5, height: 5)
             Text(text)
-                .usageFont(.overviewMetric)
+                .usageFont(.overviewLabel)
                 .foregroundStyle(color)
                 .lineLimit(1)
         }
@@ -506,77 +532,56 @@ private struct ProviderSummaryCard: View {
     }
 }
 
-private struct CompactMetricCapsule: View {
+/// One full-width row per window. Side by side in a 100-point card, the numbers and bars were
+/// too small to read and longer values were cut off.
+private struct OverviewMetricRows: View {
     let metrics: [UsagePresentationMetric]
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(normalizedMetrics.enumerated()), id: \.offset) { index, metric in
-                CompactMetricCell(metric: metric)
-                if index < normalizedMetrics.count - 1 {
-                    Rectangle()
-                        .fill(Color.primary.opacity(0.12))
-                        .frame(width: 1, height: 22)
-                }
+        VStack(spacing: 7) {
+            ForEach(metrics.prefix(2)) { metric in
+                OverviewMetricRow(metric: metric)
             }
         }
-        .padding(.vertical, 5)
-        .frame(minHeight: 30)
-        .background(Color.primary.opacity(0.055), in: Capsule())
-        .overlay(
-            Capsule()
-                .stroke(Color.primary.opacity(0.10), lineWidth: 1)
-        )
-        .clipShape(Capsule())
-    }
-
-    private var normalizedMetrics: [UsagePresentationMetric?] {
-        // One window fills the capsule; only an empty provider shows placeholders.
-        metrics.isEmpty ? [nil, nil] : Array(metrics.prefix(2))
     }
 }
 
-private struct CompactMetricCell: View {
-    let metric: UsagePresentationMetric?
+private struct OverviewMetricRow: View {
+    let metric: UsagePresentationMetric
     @Environment(\.usageFillMode) private var fillMode
+    private let barHeight: CGFloat = 5
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(compactText)
-                .usageFont(.overviewMetric)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .frame(maxWidth: .infinity, alignment: .center)
+        VStack(spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(metric.shortLabel(mode: fillMode))
+                    .usageFont(.overviewLabel)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Text(metric.compactValueText(mode: fillMode))
+                    .usageFont(.overviewMetric)
+                    .monospacedDigit()
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
 
-            if let usedProgress = metric?.normalizedProgress {
-                let drawn = metric?.displayedProgress(mode: fillMode) ?? usedProgress
+            // A count has no share to draw, so it gets no bar.
+            if let used = metric.normalizedProgress {
+                let drawn = metric.displayedProgress(mode: fillMode) ?? used
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
                         Capsule()
-                            .fill(Color.primary.opacity(0.10))
-                        Capsule()
-                            .fill(colorForPct(usedProgress))
-                            .frame(width: proxy.size.width * drawn)
+                            .fill(Color.primary.opacity(0.18))
+                        if drawn > 0 {
+                            Capsule()
+                                .fill(colorForPct(used))
+                                .frame(width: max(barHeight, proxy.size.width * drawn))
+                        }
                     }
                 }
-                .frame(height: 3)
-            } else {
-                Capsule()
-                    .stroke(
-                        Color.primary.opacity(0.16),
-                        style: StrokeStyle(lineWidth: 1, dash: [2, 2])
-                    )
-                    .frame(height: 3)
+                .frame(height: barHeight)
             }
         }
-        .padding(.horizontal, 5)
-        .frame(maxWidth: .infinity)
-    }
-
-    private var compactText: String {
-        guard let metric else { return "—" }
-        return "\(metric.shortLabel(mode: fillMode)) \(metric.compactValueText(mode: fillMode))"
     }
 }
 
@@ -1623,6 +1628,7 @@ private enum UsageFontRole {
     case pageTitle
     case sectionEyebrow
     case overviewTitle
+    case overviewLabel
     case overviewMetric
     case detailHeader
     case metric
@@ -1645,9 +1651,13 @@ private enum UsageFontRole {
         case (.overviewTitle, .comfortable): return .callout.weight(.semibold)
         case (.overviewTitle, .large): return .body.weight(.semibold)
 
-        case (.overviewMetric, .compact): return .caption2
-        case (.overviewMetric, .comfortable): return .caption
-        case (.overviewMetric, .large): return .callout
+        case (.overviewLabel, .compact): return .caption
+        case (.overviewLabel, .comfortable): return .subheadline
+        case (.overviewLabel, .large): return .body
+
+        case (.overviewMetric, .compact): return .callout.weight(.semibold)
+        case (.overviewMetric, .comfortable): return .body.weight(.semibold)
+        case (.overviewMetric, .large): return .title3.weight(.semibold)
 
         case (.detailHeader, .compact): return .subheadline.weight(.semibold)
         case (.detailHeader, .comfortable): return .headline

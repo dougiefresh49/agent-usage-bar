@@ -67,7 +67,7 @@ class WidgetSnapshotStoreTest {
                     UsageProvider.GROK to ProviderUsageState(
                         provider = UsageProvider.GROK,
                         isConfigured = true,
-                        error = "Unknown: T3 Code has no saved usage for Grok Build on this Mac.",
+                        error = "Unknown: Grok Build usage comes from T3 Code, a separate app, and T3 Code hasn't saved any on your Mac.",
                     ),
                 ),
             ),

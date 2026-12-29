@@ -202,6 +202,9 @@ final class DeviceSyncPayloadTests: XCTestCase {
         let notifications = try XCTUnwrap(object["notifications"] as? [String: Any])
         XCTAssertEqual(notifications["grokWeekly"] as? Int, 80)
         XCTAssertEqual(notifications["antigravityGeminiSession"] as? Int, 75)
+        for retired in ["cursorAPI", "cursorAuto", "cursorCredit"] {
+            XCTAssertEqual(notifications[retired] as? Int, 0, "older phone apps require \(retired)")
+        }
         XCTAssertEqual(payload.version, 1)
     }
 

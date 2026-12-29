@@ -138,7 +138,7 @@ class UsageSnapshotDocumentTest {
             antigravity.metrics.map { it.id },
         )
         assertEquals(
-            listOf("5h", "7d", "C5h", "C7d"),
+            listOf("5h", "7d", "C+G 5h", "C+G 7d"),
             antigravity.metrics.map { UsageMetricPreferences.t3CodeShortLabel(it.id) },
         )
     }
@@ -149,13 +149,13 @@ class UsageSnapshotDocumentTest {
             """
             {"version":3,"generatedAt":"2026-12-29T22:55:00Z","providers":{
               "grok":{"updatedAt":"2026-12-29T22:55:00Z","metrics":[],
-                "error":"Unknown: T3 Code has no saved usage for Grok Build on this Mac."}}}
+                "error":"Unknown: Grok Build usage comes from T3 Code, a separate app, and T3 Code hasn't saved any on your Mac."}}}
             """,
         )
         val grok = snapshot.providers.getValue(UsageProvider.GROK)
 
         assertTrue(grok.isUnknown)
-        assertEquals("Unknown: T3 Code has no saved usage for Grok Build on this Mac.", grok.error)
+        assertEquals("Unknown: Grok Build usage comes from T3 Code, a separate app, and T3 Code hasn't saved any on your Mac.", grok.error)
         assertNull(checkedAge(grok))
         assertFalse(snapshot.providers.getValue(UsageProvider.ANTIGRAVITY).isUnknown)
     }
@@ -172,7 +172,7 @@ class UsageSnapshotDocumentTest {
         assertNull(session.percentUsed)
         assertNull(session.resetsAtEpochMs)
         assertNull(session.pace(SESSION_RESET))
-        assertEquals("Reset since T3 Code checked", session.detail)
+        assertEquals("This window has reset since T3 Code last checked. Open T3 Code to update it.", session.detail)
         // The weekly window is still running, and a missing resetsAt never counts as passed.
         assertEquals(antigravity.metrics.drop(1), drawn.metrics.drop(1))
     }

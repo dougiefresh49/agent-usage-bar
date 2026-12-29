@@ -809,7 +809,7 @@ func openAIPastedTokenDisclosureTitle(source: OpenAICredentialSource) -> String 
 }
 
 func t3CodeStatusText(_ usage: T3CodeUsage?, now: Date = Date()) -> String {
-    let source = "Read from the usage T3 Code saves on this Mac. There is nothing to sign in to here."
+    let source = "Read from the usage T3 Code, a separate app, saves on this Mac. There is nothing to sign in to here."
     switch usage {
     case .known(let checkedAt, _):
         return "\(source) \(UsageDetailRows.t3CodeCheckedLine(checkedAt: checkedAt, now: now))."

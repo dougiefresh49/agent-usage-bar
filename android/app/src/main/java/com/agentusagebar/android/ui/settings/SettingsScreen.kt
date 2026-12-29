@@ -456,7 +456,7 @@ fun SettingsScreen(
                             if (claudeConnected || openAIConnected) HorizontalDivider()
                             Text("Grok Build", style = MaterialTheme.typography.titleMedium)
                             ThresholdSlider(
-                                "Weekly usage",
+                                "Weekly limit",
                                 settings.grokWeeklyThreshold,
                                 viewModel::setGrokWeeklyThreshold,
                             )
@@ -468,22 +468,22 @@ fun SettingsScreen(
                             }
                             Text("Antigravity", style = MaterialTheme.typography.titleMedium)
                             ThresholdSlider(
-                                "Gemini, 5 hour",
+                                "Gemini (5 hour)",
                                 settings.antigravityGeminiSessionThreshold,
                                 viewModel::setAntigravityGeminiSessionThreshold,
                             )
                             ThresholdSlider(
-                                "Gemini, 7 day",
+                                "Gemini (7 day)",
                                 settings.antigravityGeminiWeeklyThreshold,
                                 viewModel::setAntigravityGeminiWeeklyThreshold,
                             )
                             ThresholdSlider(
-                                "Claude and GPT, 5 hour",
+                                "Claude and GPT (5 hour)",
                                 settings.antigravityClaudeGPTSessionThreshold,
                                 viewModel::setAntigravityClaudeGPTSessionThreshold,
                             )
                             ThresholdSlider(
-                                "Claude and GPT, 7 day",
+                                "Claude and GPT (7 day)",
                                 settings.antigravityClaudeGPTWeeklyThreshold,
                                 viewModel::setAntigravityClaudeGPTWeeklyThreshold,
                             )

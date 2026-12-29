@@ -124,7 +124,7 @@ final class T3CodeUsageTests: XCTestCase {
         XCTAssertEqual(reset.kind, .percentage(nil))
         XCTAssertNil(reset.geometry)
         XCTAssertNil(reset.resetDate)
-        XCTAssertEqual(reset.note, "Reset since T3 Code checked")
+        XCTAssertEqual(reset.note, "This window has reset since T3 Code last checked. Open T3 Code to update it.")
 
         guard case .known(_, let windows) = usage else { return XCTFail("expected known usage") }
         let snapshot = UsageSnapshotStore.t3CodeMetrics(for: windows, now: after)
@@ -158,7 +158,7 @@ final class T3CodeUsageTests: XCTestCase {
         )
         XCTAssertEqual(providers["grok"]?.metrics.map(\.percentUsed), [2.23])
         XCTAssertEqual(providers["antigravity"]?.metrics, [])
-        XCTAssertEqual(providers["antigravity"]?.error?.hasPrefix("Unknown: T3 Code"), true)
+        XCTAssertEqual(providers["antigravity"]?.error?.contains("T3 Code"), true)
     }
 
     func testSnapshotDropsASavedCursorProviderAndPreference() throws {
