@@ -283,7 +283,7 @@ private fun HomeScreen(
                                 )
                             }
                         }
-                        UsageProvider.ELEVENLABS -> Unit
+                        UsageProvider.ELEVENLABS, UsageProvider.VENICE -> Unit
                     }
 
                     ProviderDetailSection(

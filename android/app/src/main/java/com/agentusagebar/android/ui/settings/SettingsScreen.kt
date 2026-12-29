@@ -109,6 +109,7 @@ fun SettingsScreen(
     val antigravityConnected =
         snapshot.providers[UsageProvider.ANTIGRAVITY]?.isConfigured == true
     val elevenConnected = snapshot.providers[UsageProvider.ELEVENLABS]?.isConfigured == true
+    val veniceConnected = snapshot.providers[UsageProvider.VENICE]?.isConfigured == true
     val metricOptions = UsageMetricPreferences.options(
         provider = settings.widgetProvider,
         available = snapshot.providers[settings.widgetProvider]?.metrics.orEmpty(),
@@ -409,7 +410,7 @@ fun SettingsScreen(
 
                         if (
                             !claudeConnected && !openAIConnected && !grokConnected &&
-                            !antigravityConnected && !elevenConnected
+                            !antigravityConnected && !elevenConnected && !veniceConnected
                         ) {
                             Text(
                                 "Pair with your Mac and wait for a snapshot. Thresholds show up once a provider is configured there.",

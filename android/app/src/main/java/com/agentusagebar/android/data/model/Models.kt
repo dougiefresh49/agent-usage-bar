@@ -71,6 +71,7 @@ enum class UsageProvider(
     GROK("Grok Build", "Grok Build", null, readsFromT3Code = true),
     ANTIGRAVITY("Antigravity", "Antigravity", null, readsFromT3Code = true),
     ELEVENLABS("ElevenLabs", "11Labs", "https://elevenlabs.io/app/subscription/"),
+    VENICE("Venice AI", "Venice", "https://venice.ai/settings/api"),
 }
 
 enum class DetailVisualizationStyle(val displayName: String) {
@@ -180,6 +181,9 @@ object UsageMetricPreferences {
     const val ANTIGRAVITY_CLAUDE_GPT_WEEKLY = "antigravity.3p-weekly"
     const val ELEVENLABS_CREDITS = "elevenlabs.credits"
     const val ELEVENLABS_REMAINING = "elevenlabs.remaining"
+    const val VENICE_BALANCE = "venice.balance"
+    const val VENICE_SPEND = "venice.spend"
+    const val VENICE_DIEM = "venice.diem"
 
     /** Default primary and secondary ids; the secondary is blank for a one-metric provider. */
     fun defaults(provider: UsageProvider): Pair<String, String> = when (provider) {
@@ -188,6 +192,7 @@ object UsageMetricPreferences {
         UsageProvider.GROK -> GROK_WEEKLY to ""
         UsageProvider.ANTIGRAVITY -> ANTIGRAVITY_GEMINI_FIVE_HOUR to ANTIGRAVITY_GEMINI_WEEKLY
         UsageProvider.ELEVENLABS -> ELEVENLABS_CREDITS to ELEVENLABS_REMAINING
+        UsageProvider.VENICE -> VENICE_BALANCE to VENICE_SPEND
     }
 
     fun options(
@@ -216,6 +221,10 @@ object UsageMetricPreferences {
             UsageProvider.ELEVENLABS -> listOf(
                 UsageMetric(ELEVENLABS_CREDITS, "Credits Used"),
                 UsageMetric(ELEVENLABS_REMAINING, "Credits Remaining"),
+            )
+            UsageProvider.VENICE -> listOf(
+                UsageMetric(VENICE_BALANCE, "Balance"),
+                UsageMetric(VENICE_SPEND, "Spent this month"),
             )
         }
     }
@@ -310,9 +319,27 @@ data class UsageMetric(
     val resetIntervalMs: Long? = null,
     val detail: String? = null,
     val countValue: Int? = null,
+    /** The Mac's own short label, drawn for metrics that are [isTextOnly]. */
+    val shortLabel: String? = null,
     /** Set by [ProviderUsageState.asOf]: the window reset after T3 Code last checked it. */
     val hasReset: Boolean = false,
 ) {
+    /**
+     * Nothing here can fill a bar or ring: an amount ("$225.08"), a plain state ("Needs Admin
+     * key"), or a value the Mac couldn't get. [detail] is then the value itself, not a caption.
+     */
+    val isTextOnly: Boolean
+        get() = percentUsed == null && countValue == null && !hasReset &&
+            (detail != null || (resetsAtEpochMs == null && resetIntervalMs == null))
+
+    /** Text with a number in it, which is drawn large. A state in words is not. */
+    val isAmount: Boolean
+        get() = isTextOnly && detail?.any(Char::isDigit) == true
+
+    /** False when [displayValue] is only a dash or "Reset". */
+    val hasValue: Boolean
+        get() = percentUsed != null || countValue != null || (isTextOnly && detail != null)
+
     /** Fill-mode value (used percent / count). Kept so missed call sites still compile. */
     val displayValue: String
         get() = displayValue(UsageFillMode.FILL)
@@ -323,6 +350,7 @@ data class UsageMetric(
             return "%,d".format(countValue)
         }
         if (hasReset) return "Reset"
+        if (isTextOnly) return detail ?: "—"
         val used = percentUsed ?: return "—"
         // roundToInt rounds halves up like the Mac; kotlin.math.round would round them to even.
         return when (mode) {

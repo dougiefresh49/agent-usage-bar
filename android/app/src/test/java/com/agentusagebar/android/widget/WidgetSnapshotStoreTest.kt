@@ -123,6 +123,23 @@ class WidgetSnapshotStoreTest {
         assertEquals(false, loaded.providers[UsageProvider.GROK]?.isConfigured)
     }
 
+    @Test
+    fun veniceTextSurvivesTheWidgetStore() {
+        val venice = ProviderUsageState(
+            provider = UsageProvider.VENICE,
+            isConfigured = true,
+            metrics = listOf(
+                UsageMetric("venice.balance", "Balance", detail = "$225.08", shortLabel = "Left"),
+                UsageMetric("venice.spend", "Spent this month", shortLabel = "Spent"),
+            ),
+        )
+        val loaded = roundTrip(AppUsageSnapshot(providers = mapOf(UsageProvider.VENICE to venice)))
+            .providers.getValue(UsageProvider.VENICE)
+
+        assertEquals("$225.08", loaded.metrics[0].displayValue)
+        assertEquals("Spent —", secondaryTextLine(loaded.metrics[1]))
+    }
+
     private fun roundTrip(snapshot: AppUsageSnapshot): LoadedWidgetSnapshot =
         loadedWidgetSnapshot(
             decodeWidgetSnapshotPayload(

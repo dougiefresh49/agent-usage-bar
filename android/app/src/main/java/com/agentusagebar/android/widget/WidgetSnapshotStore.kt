@@ -79,6 +79,7 @@ internal data class WidgetMetricSnapshot(
     val resetIntervalMs: Long? = null,
     val detail: String? = null,
     val countValue: Int? = null,
+    val shortLabel: String? = null,
 )
 
 internal fun widgetSnapshotPayload(snapshot: AppUsageSnapshot): WidgetSnapshotPayload {
@@ -99,6 +100,7 @@ internal fun widgetSnapshotPayload(snapshot: AppUsageSnapshot): WidgetSnapshotPa
                         resetIntervalMs = it.resetIntervalMs,
                         detail = it.detail,
                         countValue = it.countValue,
+                        shortLabel = it.shortLabel,
                     )
                 },
             )
@@ -127,6 +129,7 @@ internal fun loadedWidgetSnapshot(payload: WidgetSnapshotPayload): LoadedWidgetS
                         resetIntervalMs = it.resetIntervalMs,
                         detail = it.detail,
                         countValue = it.countValue,
+                        shortLabel = it.shortLabel,
                     )
                 },
             )
