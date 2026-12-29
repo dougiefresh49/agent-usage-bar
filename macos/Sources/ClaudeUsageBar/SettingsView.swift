@@ -112,10 +112,12 @@ struct SettingsWindowContent: View {
                     }
                 }
 
-                Picker("Primary Stat", selection: primaryMetricBinding) {
-                    ForEach(menuBarMetricOptions) { metric in
-                        Text(metric.label)
-                            .tag(metric.id)
+                if !menuBarMetricOptions.isEmpty {
+                    Picker("Primary Stat", selection: primaryMetricBinding) {
+                        ForEach(menuBarMetricOptions) { metric in
+                            Text(metric.label)
+                                .tag(metric.id)
+                        }
                     }
                 }
 

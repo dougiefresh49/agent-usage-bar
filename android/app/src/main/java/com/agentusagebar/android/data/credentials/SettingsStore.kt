@@ -272,16 +272,11 @@ class SettingsStore(private val context: Context) {
                 prefs[KEY_OPENAI_WEEKLY] = notifications.openAIWeekly.coerceIn(0, 100)
                 prefs[KEY_OPENAI_RESET_CREDITS] =
                     notifications.openAIResetCredits.coerceIn(0, 10)
-                prefs[KEY_GROK_WEEKLY] =
-                    notifications.grokWeekly.coerceIn(0, 100)
-                prefs[KEY_ANTIGRAVITY_GEMINI_SESSION] =
-                    notifications.antigravityGeminiSession.coerceIn(0, 100)
-                prefs[KEY_ANTIGRAVITY_GEMINI_WEEKLY] =
-                    notifications.antigravityGeminiWeekly.coerceIn(0, 100)
-                prefs[KEY_ANTIGRAVITY_CLAUDE_GPT_SESSION] =
-                    notifications.antigravityClaudeGPTSession.coerceIn(0, 100)
-                prefs[KEY_ANTIGRAVITY_CLAUDE_GPT_WEEKLY] =
-                    notifications.antigravityClaudeGPTWeekly.coerceIn(0, 100)
+                notifications.grokWeekly?.let { prefs[KEY_GROK_WEEKLY] = it.coerceIn(0, 100) }
+                notifications.antigravityGeminiSession?.let { prefs[KEY_ANTIGRAVITY_GEMINI_SESSION] = it.coerceIn(0, 100) }
+                notifications.antigravityGeminiWeekly?.let { prefs[KEY_ANTIGRAVITY_GEMINI_WEEKLY] = it.coerceIn(0, 100) }
+                notifications.antigravityClaudeGPTSession?.let { prefs[KEY_ANTIGRAVITY_CLAUDE_GPT_SESSION] = it.coerceIn(0, 100) }
+                notifications.antigravityClaudeGPTWeekly?.let { prefs[KEY_ANTIGRAVITY_CLAUDE_GPT_WEEKLY] = it.coerceIn(0, 100) }
             }
             prefs[KEY_SETUP] = true
         }

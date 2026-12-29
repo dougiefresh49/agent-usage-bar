@@ -50,12 +50,12 @@ data class DeviceSyncNotifications(
     val claudeFable: Int,
     val openAIWeekly: Int,
     val openAIResetCredits: Int,
-    // Defaulted because a Mac on an older version does not send these.
-    val grokWeekly: Int = 0,
-    val antigravityGeminiSession: Int = 0,
-    val antigravityGeminiWeekly: Int = 0,
-    val antigravityClaudeGPTSession: Int = 0,
-    val antigravityClaudeGPTWeekly: Int = 0,
+    // Null when a Mac on an older version does not send them; the phone keeps its own.
+    val grokWeekly: Int? = null,
+    val antigravityGeminiSession: Int? = null,
+    val antigravityGeminiWeekly: Int? = null,
+    val antigravityClaudeGPTSession: Int? = null,
+    val antigravityClaudeGPTWeekly: Int? = null,
 )
 
 @Serializable

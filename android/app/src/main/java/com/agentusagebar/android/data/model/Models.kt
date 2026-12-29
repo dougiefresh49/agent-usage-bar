@@ -354,7 +354,10 @@ data class ProviderUsageState(
         if (!provider.readsFromT3Code) return this
         return copy(
             metrics = metrics.map { metric ->
-                if (metric.resetsAtEpochMs == null || metric.resetsAtEpochMs > nowMs) {
+                // The Mac sends no percentage once a window has reset, whatever this phone's clock says.
+                val hasReset = metric.percentUsed == null ||
+                    (metric.resetsAtEpochMs != null && metric.resetsAtEpochMs <= nowMs)
+                if (!hasReset) {
                     metric
                 } else {
                     metric.copy(

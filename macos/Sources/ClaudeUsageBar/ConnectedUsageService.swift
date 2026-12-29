@@ -126,6 +126,8 @@ final class ConnectedUsageService: ObservableObject {
         isPollingPaused = true
         timer?.invalidate()
         timer = nil
+        t3CodeResetTimer?.invalidate()
+        t3CodeResetTimer = nil
         installedPollingInterval = nil
     }
 

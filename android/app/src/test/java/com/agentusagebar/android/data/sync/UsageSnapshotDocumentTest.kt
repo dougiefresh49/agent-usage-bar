@@ -190,6 +190,9 @@ class UsageSnapshotDocumentTest {
         val grok = snapshot.providers.getValue(UsageProvider.GROK).asOf(WEEKLY_RESET + 1)
         assertTrue(grok.metrics.single().hasReset)
         assertFalse(grok.isUnknown)
+        // The same when this phone's clock runs behind the Mac's.
+        val behind = snapshot.providers.getValue(UsageProvider.GROK).asOf(WEEKLY_RESET - 1_000)
+        assertTrue(behind.metrics.single().hasReset)
     }
 
     @Test
