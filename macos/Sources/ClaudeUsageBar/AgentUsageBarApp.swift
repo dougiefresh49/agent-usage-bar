@@ -182,6 +182,7 @@ struct AgentUsageBarApp: App {
         case .openAI: return connectedService.isOpenAIConfigured
         case .grok, .antigravity: return true // Read from T3 Code; nothing to connect.
         case .elevenLabs: return connectedService.isElevenLabsConfigured
+        case .venice: return connectedService.isVeniceConfigured
         }
     }
 

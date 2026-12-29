@@ -455,6 +455,45 @@ extension UsageSnapshotStore {
         ]
     }
 
+    /// Money goes out as text: no percent, because Venice gives no total to measure against.
+    nonisolated static func veniceMetrics(for usage: VeniceUsage) -> [UsageSnapshotMetric] {
+        let spendText: String?
+        switch usage.spend {
+        case .monthToDate(let amount): spendText = ExtraUsage.formatUSD(amount)
+        case .needsAdminKey: spendText = VeniceSpend.needsAdminKeyText
+        case .unavailable: spendText = nil
+        }
+        var metrics = [
+            UsageSnapshotMetric(
+                id: "balance",
+                label: "Balance",
+                shortLabel: "Left",
+                percentUsed: nil,
+                valueText: ExtraUsage.formatUSD(usage.balance),
+                resetsAt: nil
+            ),
+            UsageSnapshotMetric(
+                id: "spend",
+                label: "Spent this month",
+                shortLabel: "Spent",
+                percentUsed: nil,
+                valueText: spendText,
+                resetsAt: nil
+            )
+        ]
+        if usage.diem != 0 {
+            metrics.append(UsageSnapshotMetric(
+                id: "diem",
+                label: "DIEM",
+                shortLabel: "DIEM",
+                percentUsed: nil,
+                valueText: usage.diemText,
+                resetsAt: nil
+            ))
+        }
+        return metrics
+    }
+
     nonisolated private static func windowLabel(_ seconds: Double?, fallback: String) -> String {
         guard let seconds else { return fallback }
         let hours = Int(seconds / 3_600)

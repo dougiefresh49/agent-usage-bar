@@ -4,7 +4,7 @@
 
 # Agent Usage Bar
 
-Keep Claude, OpenAI/Codex, Grok Build, Antigravity, and ElevenLabs subscription usage visible from one small macOS menu-bar app.
+Keep Claude, OpenAI/Codex, Grok Build, Antigravity, ElevenLabs, and Venice AI usage visible from one small macOS menu-bar app.
 
 Now it's just a glimpse away — always sitting at the top of your screen.
 
@@ -35,13 +35,14 @@ A tiny macOS menu bar app that shows your AI subscription usage at a glance. Cli
 - OpenAI/Codex usage windows, reset timers, and available reset-credit announcements
 - Grok Build weekly limit and Google Antigravity 5-hour and 7-day limits, read from [T3 Code](https://t3.codes)
 - ElevenLabs credit balance, plan details, and next billing reset
+- Venice AI balance in dollars, plus this month's spend with an Admin key
 - Four native macOS desktop widgets for provider details, snapshots, and grids
 - Extra usage tracking with USD currency display
 - Usage history chart — see how your usage evolves over time (1h / 6h / 1d / 7d / 30d)
 - Hover over the chart to see exact values at any point
 - Configurable polling interval (5m / 15m / 30m / 1h)
 - Built-in update checks via Sparkle
-- Claude OAuth via browser; local credential configuration for OpenAI and ElevenLabs
+- Claude OAuth via browser; local credential configuration for OpenAI, ElevenLabs, and Venice
 - Authenticated local-device pairing and selective encrypted sync from macOS to Android
 - Minimal dependencies — SwiftUI, Swift Charts, Foundation, and Sparkle for updates
 
@@ -98,19 +99,30 @@ make install        # copy to /Applications
 4. The icon updates automatically (default: every 30 minutes)
 5. Release builds show **Check for Updates…** in the popover so you can pull newer versions without re-downloading manually
 
-### Connect OpenAI and ElevenLabs
+### Connect OpenAI, ElevenLabs, and Venice
 
 Open **Settings…** from the popover:
 
 - **OpenAI / Codex:** paste the bearer token from the `Authorization` header of the
   ChatGPT `backend-api/wham/usage` request.
 - **ElevenLabs:** paste an API key that can access the user subscription endpoint.
+- **Venice AI:** paste an API key from [venice.ai/settings/api](https://venice.ai/settings/api).
+  Which key you use decides what you see:
+
+  | Key | Balance | Spent this month |
+  | --- | --- | --- |
+  | Inference | Yes | "Needs Admin key" |
+  | Admin | Yes | Yes |
+
+  The balance is your plan credits plus your USD balance. DIEM is listed separately
+  if you have any. The month runs on UTC. An Admin key can also manage your Venice
+  account, so use one only if you want the spend figure.
 
 The OpenAI endpoint uses a browser session. An OpenAI platform API key does not
 expose the subscription limits shown on the account dashboard. Tokens are saved
 only to the local credentials file with `0600` permissions. For development,
-`OPENAI_SESSION_TOKEN` and `ELEVENLABS_API_KEY` environment variables are also
-supported.
+`OPENAI_SESSION_TOKEN`, `ELEVENLABS_API_KEY`, and `VENICE_API_KEY` environment
+variables are also supported.
 
 ### Grok Build and Antigravity
 
@@ -150,11 +162,11 @@ All data is stored locally in `~/.config/claude-usage-bar/`:
 | File                       | Purpose                                             |
 | -------------------------- | --------------------------------------------------- |
 | `credentials.json`         | Claude OAuth credentials (permissions: `0600`)      |
-| `service-credentials.json` | OpenAI and ElevenLabs credentials (`0600`)         |
+| `service-credentials.json` | OpenAI, ElevenLabs, and Venice credentials (`0600`) |
 | `history.json`             | Usage history for the chart (30-day retention)      |
 
 History is buffered in memory and flushed to disk every 5 minutes and on app quit.
-Usage requests go directly to Anthropic, OpenAI, and ElevenLabs. Grok Build and
+Usage requests go directly to Anthropic, OpenAI, ElevenLabs, and Venice. Grok Build and
 Antigravity usage is read from T3 Code's files on this Mac, with no network call
 and no credentials. A paired phone can pull the usage numbers from the Mac.
 Nothing is sent anywhere else.

@@ -9,6 +9,7 @@ private let barWidth: CGFloat = 24
 private let barHeight: CGFloat = 5
 private let rowGap: CGFloat = 3
 private let capsuleWidth: CGFloat = 48
+private let amountCapsuleWidth: CGFloat = 64
 private let capsuleHeight: CGFloat = 14
 private let fontSize: CGFloat = 8
 
@@ -39,7 +40,11 @@ private func renderBarsIcon(
     metrics: [UsagePresentationMetric],
     isConfigured: Bool
 ) -> NSImage {
-    let contentWidth = labelWidth + labelGap + barWidth
+    // "Left" and "Spent" are longer than a window's "5h", and an amount needs its label.
+    let labelWidth = showsAmount(metrics)
+        ? max(labelWidth, metrics.prefix(2).map { textWidth($0.shortLabel) }.max() ?? 0)
+        : labelWidth
+    let contentWidth = labelWidth + labelGap + barWidth + (showsAmount(metrics) ? 2 : 0)
     let iconWidth = logoSize + logoGap + contentWidth
     let image = NSImage(size: NSSize(width: iconWidth, height: iconHeight), flipped: true) { _ in
         drawProviderLogo(
@@ -63,8 +68,8 @@ private func renderBarsIcon(
                 alignment: .right
             )
 
-            // A missing percent is dashed, so it can't pass for an empty bar at 0%.
-            guard isConfigured, let metric, metric.kind != .percentage(nil) else {
+            // A missing value is dashed, so it can't pass for an empty bar at 0%.
+            guard isConfigured, let metric, metric.hasDisplayValue || metric.isCount else {
                 drawDashedBar(
                     x: barX,
                     y: rowY,
@@ -86,10 +91,17 @@ private func renderBarsIcon(
                     pct: (percent ?? 0) / 100
                 )
             case .count(let count):
-                drawCountValue(
-                    count,
+                drawValue(
+                    count.map(String.init) ?? "—",
                     in: NSRect(x: barX, y: rowY - 2, width: barWidth, height: barHeight + 4)
                 )
+            case .amount(let amount):
+                drawValue(
+                    amount.map(UsagePresentationMetric.menuBarAmount) ?? "—",
+                    in: NSRect(x: barX, y: rowY - 2, width: barWidth + 2, height: barHeight + 4)
+                )
+            case .needs:
+                break // Dashed above.
             }
         }
         return true
@@ -103,6 +115,8 @@ private func renderCapsuleIcon(
     metrics: [UsagePresentationMetric],
     isConfigured: Bool
 ) -> NSImage {
+    // "$2.88" is wider than half of the usual capsule.
+    let capsuleWidth = showsAmount(metrics) ? amountCapsuleWidth : capsuleWidth
     let iconWidth = logoSize + logoGap + capsuleWidth
     let image = NSImage(size: NSSize(width: iconWidth, height: iconHeight), flipped: true) { _ in
         drawProviderLogo(
@@ -164,7 +178,7 @@ private func drawSplitCapsule(
             width: cellWidth,
             height: height
         )
-        guard isConfigured, let metric, metric.kind != .percentage(nil) else {
+        guard isConfigured, let metric, metric.hasDisplayValue || metric.isCount else {
             drawCellPlaceholder(in: cellRect)
             continue
         }
@@ -187,6 +201,15 @@ private func drawSplitCapsule(
                 alignment: .center,
                 weight: .semibold
             )
+        case .amount(let amount):
+            drawText(
+                amount.map(UsagePresentationMetric.menuBarAmount) ?? "—",
+                in: cellRect.insetBy(dx: 1, dy: 1),
+                alignment: .center,
+                weight: .semibold
+            )
+        case .needs:
+            break // Drawn as a placeholder above.
         }
     }
 
@@ -215,9 +238,18 @@ private func drawCellPlaceholder(in rect: NSRect) {
     path.stroke()
 }
 
-private func drawCountValue(_ count: Int?, in rect: NSRect) {
+private func showsAmount(_ metrics: [UsagePresentationMetric]) -> Bool {
+    metrics.contains { if case .amount = $0.kind { return true } else { return false } }
+}
+
+private func textWidth(_ text: String) -> CGFloat {
+    let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .medium)
+    return ceil((text as NSString).size(withAttributes: [.font: font]).width)
+}
+
+private func drawValue(_ text: String, in rect: NSRect) {
     drawText(
-        count.map(String.init) ?? "—",
+        text,
         in: rect,
         alignment: .left,
         weight: .semibold

@@ -7,6 +7,7 @@ private enum WidgetProvider: String, CaseIterable, Identifiable, Codable {
     case grok
     case antigravity
     case elevenlabs
+    case venice
 
     var id: Self { self }
 
@@ -16,6 +17,7 @@ private enum WidgetProvider: String, CaseIterable, Identifiable, Codable {
         case "grok": self = .grok
         case "antigravity": self = .antigravity
         case "elevenlabs": self = .elevenlabs
+        case "venice": self = .venice
         default: self = .claude
         }
     }
@@ -27,6 +29,7 @@ private enum WidgetProvider: String, CaseIterable, Identifiable, Codable {
         case .grok: return "Grok Build"
         case .antigravity: return "Antigravity"
         case .elevenlabs: return "ElevenLabs"
+        case .venice: return "Venice"
         }
     }
 
@@ -37,6 +40,7 @@ private enum WidgetProvider: String, CaseIterable, Identifiable, Codable {
         case .grok: return "hammer"
         case .antigravity: return "atom"
         case .elevenlabs: return "waveform"
+        case .venice: return "theatermasks"
         }
     }
 
@@ -125,6 +129,19 @@ private struct WidgetUsageMetric: Codable, Identifiable, Equatable {
             valueText: nil,
             resetsAt: resetHours.map { Date().addingTimeInterval($0 * 3_600) },
             resetInterval: (intervalHours ?? resetHours).map { $0 * 3_600 }
+        )
+    }
+
+    static func amount(id: String, label: String, shortLabel: String, text: String) -> Self {
+        Self(
+            id: id,
+            label: label,
+            shortLabel: shortLabel,
+            percentUsed: nil,
+            count: nil,
+            valueText: text,
+            resetsAt: nil,
+            resetInterval: nil
         )
     }
 
@@ -307,6 +324,13 @@ private struct WidgetUsageSnapshot: Codable, Equatable {
                             value: 159_602
                         )
                     ]
+                ),
+                WidgetProvider.venice.rawValue: WidgetSnapshotProvider(
+                    updatedAt: now,
+                    metrics: [
+                        .amount(id: "balance", label: "Balance", shortLabel: "Left", text: "$42.50"),
+                        .amount(id: "spend", label: "Spent this month", shortLabel: "Spent", text: "$7.85")
+                    ]
                 )
             ],
             preferences: WidgetSnapshotPreferences(
@@ -418,6 +442,8 @@ private enum WidgetMetricSelection {
             preferredIDs = ["gemini-5h", "gemini-weekly"]
         case .elevenlabs:
             preferredIDs = ["credits", "remaining"]
+        case .venice:
+            preferredIDs = ["balance", "spend"]
         }
         let preferred = preferredIDs.compactMap { id in
             metrics.first(where: { $0.id == id })
@@ -738,6 +764,43 @@ private struct OrbitLegend: View {
     }
 }
 
+/// For a provider that only has dollar amounts: nothing to fill a bar or ring with, so the
+/// amounts are the picture in every detail style.
+private struct AmountList: View {
+    let metrics: [WidgetUsageMetric]
+    var compact = false
+
+    /// Only numbers go large; "Needs Admin key" and a dash read as text.
+    private func font(for value: String) -> Font {
+        value.contains(where: \.isNumber)
+            ? .system(size: compact ? 16 : 24, weight: .bold, design: .rounded)
+            : .system(size: compact ? 11 : 14, weight: .semibold)
+    }
+
+    static func fits(_ metrics: [WidgetUsageMetric]) -> Bool {
+        metrics.contains { $0.valueText != nil } && metrics.allSatisfy { $0.progress == nil }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 5 : 8) {
+            ForEach(metrics.prefix(2)) { metric in
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(metric.label)
+                        .font(.system(size: compact ? 9 : 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text(metric.displayValue)
+                        .font(font(for: metric.displayValue))
+                        .monospacedDigit()
+                        .minimumScaleFactor(0.6)
+                }
+                .lineLimit(1)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 private struct DetailVisualization: View {
     let style: WidgetDetailStyle
     let metrics: [WidgetUsageMetric]
@@ -745,6 +808,15 @@ private struct DetailVisualization: View {
 
     @ViewBuilder
     var body: some View {
+        if AmountList.fits(metrics) {
+            AmountList(metrics: metrics, compact: compact)
+        } else {
+            styled
+        }
+    }
+
+    @ViewBuilder
+    private var styled: some View {
         switch style {
         case .bars:
             VStack(spacing: compact ? 6 : 8) {
@@ -822,7 +894,7 @@ private struct PreferredProviderDetailsView: View {
                 .padding(8)
             } else {
                 GeometryReader { proxy in
-                    if entry.snapshot.detailStyle == .orbit {
+                    if entry.snapshot.detailStyle == .orbit, !AmountList.fits(topMetrics) {
                         HStack(spacing: 5) {
                             ProviderSideLabel(provider: provider, caption: entry.ageCaption(for: provider))
                                 .frame(width: 36)
@@ -851,7 +923,9 @@ private struct PreferredProviderDetailsView: View {
                         HStack(spacing: 8) {
                             Group {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    if let caption = entry.ageCaption(for: provider) {
+                                    if AmountList.fits(topMetrics) {
+                                        WidgetHeader(provider: provider)
+                                    } else if let caption = entry.ageCaption(for: provider) {
                                         WidgetHeader(provider: provider, caption: caption, compact: true)
                                     }
                                     DetailVisualization(
@@ -936,7 +1010,7 @@ private struct PreferredProviderSnapshotView: View {
                     WidgetHeader(provider: provider, compact: true)
                     UnknownProviderUsage(compact: true)
                 }
-            } else if entry.snapshot.detailStyle == .orbit {
+            } else if entry.snapshot.detailStyle == .orbit, !AmountList.fits(metrics) {
                 ZStack {
                     WidgetHeader(provider: provider, caption: entry.ageCaption(for: provider), compact: true)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -1068,6 +1142,7 @@ private struct OverviewMetricRows: View {
                         Text(metric.compactValue)
                             .font(.system(size: 10, weight: .semibold))
                             .monospacedDigit()
+                            .minimumScaleFactor(0.75)
                     }
                     .lineLimit(1)
 

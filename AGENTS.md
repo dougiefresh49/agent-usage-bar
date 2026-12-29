@@ -19,7 +19,8 @@
 
 Agent Usage Bar is a macOS menu-bar app (SwiftUI, Swift Charts, Sparkle
 for updates) with a Kotlin/Compose Android port. It shows AI subscription
-usage for Claude, OpenAI/Codex, Grok Build, Antigravity, and ElevenLabs: usage windows,
+usage for Claude, OpenAI/Codex, Grok Build, Antigravity, ElevenLabs, and
+Venice AI: usage windows, dollar balances,
 reset timers, a history chart, desktop widgets on the Mac, home-screen
 widgets on the phone. It also writes a credential-free usage snapshot that
 the bundled `ai-usage` skill reads, so agents on this machine can pick a
@@ -137,7 +138,7 @@ Half the point of this list is that your reports read the way I think.
   (github.com/dougiefresh49/fleet): `docs/transcript-audit-2026-08.md`,
   which links the field-test doc.
 - **provider**: one of Claude, OpenAI/Codex, Grok Build, Antigravity,
-  ElevenLabs. A change to one provider names it. Grok Build and Antigravity
+  ElevenLabs, Venice AI. A change to one provider names it. Grok Build and Antigravity
   come from the files T3 Code saves in `~/.t3/caches/`, never from the
   network (`T3CodeUsage.swift`).
 - **window**: one rate-limit period a provider reports (Claude 5-hour and

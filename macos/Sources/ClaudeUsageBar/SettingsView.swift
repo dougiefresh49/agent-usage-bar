@@ -17,6 +17,7 @@ struct SettingsWindowContent: View {
     @State private var selectedTab: SettingsTab = .general
     @State private var openAIToken = ""
     @State private var elevenLabsAPIKey = ""
+    @State private var veniceAPIKey = ""
     @State private var credentialMessage: String?
     @AppStorage(UsagePresentationDefaults.menuBarProviderKey)
     private var menuBarProviderRaw = UsagePresentationDefaults.menuBarProvider.rawValue
@@ -284,6 +285,36 @@ struct SettingsWindowContent: View {
                 }
             }
 
+            Section("Venice AI") {
+                Text("Any Venice API key shows your balance. An Admin key also shows what you have spent this month. The key is sent only to api.venice.ai and saved locally.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                CredentialSecureField(
+                    title: connectedService.isVeniceConfigured
+                        ? "API key configured"
+                        : "Venice API key",
+                    text: $veniceAPIKey
+                )
+
+                HStack {
+                    Button("Save API Key") {
+                        saveVeniceAPIKey()
+                    }
+                    .disabled(
+                        veniceAPIKey
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                            .isEmpty
+                    )
+
+                    if connectedService.isVeniceConfigured {
+                        Button("Clear", role: .destructive) {
+                            connectedService.clearVeniceAPIKey()
+                        }
+                    }
+                }
+            }
+
             if let credentialMessage {
                 Section {
                     Text(credentialMessage)
@@ -388,6 +419,17 @@ struct SettingsWindowContent: View {
             Task { await connectedService.fetchElevenLabsUsage() }
         } catch {
             credentialMessage = "Could not save ElevenLabs API key: \(error.localizedDescription)"
+        }
+    }
+
+    private func saveVeniceAPIKey() {
+        do {
+            try connectedService.saveVeniceAPIKey(veniceAPIKey)
+            veniceAPIKey = ""
+            credentialMessage = "Venice API key saved locally."
+            Task { await connectedService.fetchVeniceUsage() }
+        } catch {
+            credentialMessage = "Could not save Venice API key: \(error.localizedDescription)"
         }
     }
 
