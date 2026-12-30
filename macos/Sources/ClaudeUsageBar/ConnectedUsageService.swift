@@ -727,13 +727,12 @@ final class ConnectedUsageService: ObservableObject {
                 for: veniceRequest("api_keys/rate_limits", apiKey: apiKey),
                 serviceName: "Venice"
             )
-            let balance = try JSONDecoder().decode(VeniceRateLimitsResponse.self, from: data)
-            // Don't send a key that was changed or cleared during the first request.
-            guard veniceAPIKey == apiKey else { return }
-            let spend = await fetchVeniceSpend(apiKey: apiKey)
-            guard let usage = balance.usage(spend: spend) else {
+            guard var usage = try JSONDecoder().decode(VeniceRateLimitsResponse.self, from: data).usage() else {
                 throw ConnectedUsageError.invalidResponse("Venice")
             }
+            // Don't send a key that was changed or cleared during the first request.
+            guard veniceAPIKey == apiKey else { return }
+            usage.spend = await fetchVeniceSpend(apiKey: apiKey)
             guard veniceAPIKey == apiKey else { return }
             veniceUsage = usage
             veniceError = nil

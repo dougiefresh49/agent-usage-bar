@@ -116,6 +116,7 @@ class ResponsiveWidgetLayoutTest {
         assertEquals(balance to null, tight.metricsThatFit(listOf(balance, needsKey)))
         assertEquals(balance to null, tight.metricsThatFit(listOf(needsKey, balance)))
         assertEquals(balance, tight.metricsThatFit(listOf(balance, spend)).first)
+        assertEquals(balance to null, roomy.metricsThatFit(listOf(spend.copy(detail = null), balance)))
         assertEquals(balance to needsKey, roomy.metricsThatFit(listOf(balance, needsKey)))
     }
 

@@ -287,7 +287,7 @@ struct UsagePresentationMetric: Identifiable, Equatable {
         } else {
             digits = String(format: "%.0fK", (size / 1_000).rounded(.down))
         }
-        return (amount < 0 ? "-$" : "$") + digits
+        return (amount < 0 && size > 0 ? "-$" : "$") + digits
     }
 
     /// Drawn bar/ring fraction for the popover: used share in fill, remaining share in drain.

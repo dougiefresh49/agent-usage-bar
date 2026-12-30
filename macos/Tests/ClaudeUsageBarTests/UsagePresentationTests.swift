@@ -69,6 +69,7 @@ final class UsagePresentationTests: XCTestCase {
             XCTAssertEqual(UsagePresentationMetric.menuBarAmount(amount), text)
         }
         XCTAssertEqual(UsagePresentationMetric.menuBarAmount(-0.5), "-$0.50")
+        XCTAssertEqual(UsagePresentationMetric.menuBarAmount(-0.001), "$0.00")
     }
 
     func testUsageTextSizeDefaultsToComfortableAndLargeUsesTwoColumns() {

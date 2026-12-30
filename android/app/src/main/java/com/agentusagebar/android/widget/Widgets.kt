@@ -195,14 +195,14 @@ private fun ResponsiveOverviewSpec.fitsOneLine(text: String): Boolean =
 
 /**
  * The main and second metric for a cell. A state in words, such as "Needs Admin key", is left out
- * where it would be cut off. An amount always keeps its place, so spend never stands in for a
+ * where it would be cut off, and so is a dash. An amount always keeps its place, so spend never stands in for a
  * balance.
  */
 internal fun ResponsiveOverviewSpec.metricsThatFit(
     pair: List<UsageMetric>,
 ): Pair<UsageMetric?, UsageMetric?> {
     val kept = pair.filter {
-        !it.isTextOnly || it.isAmount || fitsOneLine(it.displayValue)
+        !it.isTextOnly || it.isAmount || (it.hasValue && fitsOneLine(it.displayValue))
     }.ifEmpty { pair.take(1) }
     val second = kept.getOrNull(1)?.takeIf {
         !it.isTextOnly || fitsOneLine(secondaryTextLine(it))
@@ -519,7 +519,7 @@ private fun AmountCell(
             text = value,
             style = TextStyle(
                 color = ColorProvider(WidgetFg),
-                fontSize = spec.amountFontSizeSp(value).sp,
+                fontSize = (if (primary.isAmount) spec.amountFontSizeSp(value) else spec.labelFontSizeSp).sp,
                 fontWeight = FontWeight.Bold,
             ),
             maxLines = 1,

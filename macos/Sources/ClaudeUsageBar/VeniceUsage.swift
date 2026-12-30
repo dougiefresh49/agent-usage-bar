@@ -49,15 +49,16 @@ struct VeniceRateLimitsResponse: Decodable {
 
     let data: Payload
 
-    /// Nil when Venice sent no dollar balance at all, which is unknown rather than $0.
-    func usage(spend: VeniceSpend) -> VeniceUsage? {
+    /// The balance, before the spend is fetched. Nil when Venice sent no dollar balance at all,
+    /// which is unknown rather than $0.
+    func usage() -> VeniceUsage? {
         let balances = data.balances
         guard balances.usd != nil || balances.bundledCredits != nil else { return nil }
         return VeniceUsage(
             planCredits: balances.bundledCredits,
             usd: balances.usd,
             diem: balances.diem ?? 0,
-            spend: spend
+            spend: .unavailable("")
         )
     }
 }

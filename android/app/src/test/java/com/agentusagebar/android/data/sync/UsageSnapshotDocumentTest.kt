@@ -261,6 +261,20 @@ class UsageSnapshotDocumentTest {
     }
 
     @Test
+    fun codexResetCreditsWithoutACountAreNotText() {
+        val credits = t3Snapshot(
+            """
+            {"version":3,"generatedAt":"2026-12-30T01:00:00Z","providers":{
+              "openai":{"updatedAt":"2026-12-30T01:00:00Z","metrics":[
+                {"id":"reset_credits","label":"Reset credits","shortLabel":"R"}]}}}
+            """,
+        ).providers.getValue(UsageProvider.OPENAI).metrics.single()
+
+        assertFalse(credits.isTextOnly)
+        assertEquals("—", credits.displayValue)
+    }
+
+    @Test
     fun claudeExtraUsageStillLeadsWithItsPercentage() {
         val extra = t3Snapshot(
             """

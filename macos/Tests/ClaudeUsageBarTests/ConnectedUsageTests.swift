@@ -1519,9 +1519,11 @@ final class ConnectedUsageServiceTests: XCTestCase {
         XCTAssertEqual(restricted.veniceError?.contains("IP addresses"), true)
 
         for body in [#"{"data":{"balances":{"DIEM":3}}}"#, #"{"data":{}}"#] {
-            stubVenice(balance: (200, body), spend: (401, ""))
+            var paths: [String?] = []
+            stubVenice(balance: (200, body), spend: (401, ""), onRequest: { paths.append($0.url?.path) })
             let odd = try makeVeniceService()
             await odd.fetchVeniceUsage()
+            XCTAssertEqual(paths, ["/venice/api_keys/rate_limits"])
             XCTAssertNil(odd.veniceUsage)
             XCTAssertNotNil(odd.veniceError)
         }
@@ -1545,6 +1547,19 @@ final class ConnectedUsageServiceTests: XCTestCase {
             XCTAssertNil(service.veniceBackoffUntil)
             XCTAssertFalse(service.isVeniceConfigured)
         }
+    }
+
+    func testVeniceRateLimitHoldsOffScheduledRefreshesOnly() async throws {
+        var count = 0
+        stubVenice(balance: (429, ""), spend: (401, ""), onRequest: { _ in count += 1 })
+        let service = try makeVeniceService()
+
+        await service.fetchVeniceUsage()
+        XCTAssertNotNil(service.veniceBackoffUntil)
+        await service.fetchVeniceUsage(trigger: .automatic)
+        XCTAssertEqual(count, 1)
+        await service.fetchVeniceUsage(trigger: .manual)
+        XCTAssertEqual(count, 2)
     }
 
     func testVeniceSnapshotGoesWhenThereIsNoKeyAtLaunch() async throws {

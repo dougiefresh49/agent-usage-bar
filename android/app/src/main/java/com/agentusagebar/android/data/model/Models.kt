@@ -330,7 +330,7 @@ data class UsageMetric(
      */
     val isTextOnly: Boolean
         get() = percentUsed == null && countValue == null && !hasReset &&
-            (detail != null || (resetsAtEpochMs == null && resetIntervalMs == null))
+            (detail != null || id.startsWith("venice."))
 
     /** Text with a number in it, which is drawn large. A state in words is not. */
     val isAmount: Boolean
