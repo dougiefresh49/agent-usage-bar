@@ -144,6 +144,7 @@ val UsageProvider.snapshotKey: String
         UsageProvider.GROK -> "grok"
         UsageProvider.ANTIGRAVITY -> "antigravity"
         UsageProvider.ELEVENLABS -> "elevenlabs"
+        UsageProvider.VENICE -> "venice"
     }
 
 internal fun UsageSnapshotMetricDocument.toUsageMetric(provider: UsageProvider): UsageMetric =
@@ -155,6 +156,7 @@ internal fun UsageSnapshotMetricDocument.toUsageMetric(provider: UsageProvider):
         resetIntervalMs = resetInterval?.let { (it * 1_000.0).toLong() },
         detail = valueText,
         countValue = count,
+        shortLabel = shortLabel,
     )
 
 internal fun mapSnapshotMetricId(provider: UsageProvider, snapshotId: String): String {
@@ -181,6 +183,9 @@ internal fun mapSnapshotMetricId(provider: UsageProvider, snapshotId: String): S
             UsageMetricPreferences.ANTIGRAVITY_CLAUDE_GPT_WEEKLY
         UsageProvider.ELEVENLABS to "credits" -> UsageMetricPreferences.ELEVENLABS_CREDITS
         UsageProvider.ELEVENLABS to "remaining" -> UsageMetricPreferences.ELEVENLABS_REMAINING
+        UsageProvider.VENICE to "balance" -> UsageMetricPreferences.VENICE_BALANCE
+        UsageProvider.VENICE to "spend" -> UsageMetricPreferences.VENICE_SPEND
+        UsageProvider.VENICE to "diem" -> UsageMetricPreferences.VENICE_DIEM
         else -> snapshotId
     }
 }

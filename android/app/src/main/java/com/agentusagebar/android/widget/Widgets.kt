@@ -183,6 +183,42 @@ private fun overviewSpecForColumns(
     )
 }
 
+/** A little over the average glyph width in Roboto, in em, so an estimate errs on the wide side. */
+private const val GLYPH_WIDTH_EM = 0.6f
+private const val MAX_AMOUNT_FONT_SP = 24f
+
+/** The text line for a text-only metric below a cell's main value, such as "Spent $2.88". */
+internal fun secondaryTextLine(metric: UsageMetric): String =
+    metric.stateLine ?: "${metric.shortLabel ?: metric.label} ${metric.displayValue}"
+
+private fun ResponsiveOverviewSpec.fitsOneLine(text: String): Boolean =
+    text.length * GLYPH_WIDTH_EM * labelFontSizeSp <= cellWidthDp
+
+/**
+ * The main and second metric for a cell. A state in words, such as "Needs Admin key", is left out
+ * where it would be cut off, and so is a dash. An amount always keeps its place, so spend never stands in for a
+ * balance.
+ */
+internal fun ResponsiveOverviewSpec.metricsThatFit(
+    pair: List<UsageMetric>,
+): Pair<UsageMetric?, UsageMetric?> {
+    val kept = pair.filter {
+        !it.isTextOnly || it.isAmount || (it.hasValue && fitsOneLine(it.displayValue))
+    }.ifEmpty { pair.take(1) }
+    val second = kept.getOrNull(1)?.takeIf {
+        !it.isTextOnly || fitsOneLine(secondaryTextLine(it))
+    }
+    return kept.firstOrNull() to second
+}
+
+/** The largest size that keeps an amount on one line in the space a chart would take. */
+internal fun ResponsiveOverviewSpec.amountFontSizeSp(text: String): Float =
+    minOf(
+        cellWidthDp / (text.length.coerceAtLeast(1) * GLYPH_WIDTH_EM),
+        chartSizeDp * 0.4f,
+        MAX_AMOUNT_FONT_SP,
+    ).coerceAtLeast(labelFontSizeSp)
+
 abstract class SnapshotOverviewWidget(
     private val actionsAvailable: Boolean = false,
 ) : GlanceAppWidget() {
@@ -348,8 +384,7 @@ private fun OverviewCell(
         primaryMetric,
         secondaryMetric,
     )
-    val primary = pair.getOrNull(0)
-    val secondary = pair.getOrNull(1)
+    val (primary, secondary) = spec.metricsThatFit(pair)
     val orbitCenter = claudeWidgetMetric(
         state = state,
         metricID = claudeOrbitCenterMetric,
@@ -361,13 +396,23 @@ private fun OverviewCell(
         fallback = primary,
     )
     val isGrid = spec.layout == ResponsiveOverviewLayout.GRID
-    val hasUsageBar = !state.isUnknown && primary?.hasReset != true
+    // With no metrics, not connected or never refreshed, an empty bar would read as 0%.
+    val hasUsageBar = state.metrics.isNotEmpty() && primary?.hasReset != true
     Column(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (style == DetailVisualizationStyle.ORBIT && primary?.percentUsed != null) {
+        if (primary?.isTextOnly == true) {
+            AmountCell(
+                name = state.provider.shortName,
+                primary = primary,
+                secondary = secondary?.takeIf { spec.showSecondaryMetrics },
+                besideRings = style == DetailVisualizationStyle.ORBIT,
+                fillMode = fillMode,
+                spec = spec,
+            )
+        } else if (style == DetailVisualizationStyle.ORBIT && primary?.percentUsed != null) {
             val label = compactRemainingTime(orbitCenter?.resetsAtEpochMs, nowMs) ?: "—"
             val bitmap = OrbitBitmapRenderer.render(
                 sizePx = orbitBitmapSize(spec.chartSizeDp),
@@ -450,6 +495,49 @@ private fun OverviewCell(
     }
 }
 
+/** A cell with no bar or ring: the main value large, with the provider's name under it. */
+@Composable
+private fun AmountCell(
+    name: String,
+    primary: UsageMetric,
+    secondary: UsageMetric?,
+    besideRings: Boolean,
+    fillMode: UsageFillMode,
+    spec: ResponsiveOverviewSpec,
+) {
+    val value = primary.displayValue(fillMode)
+    val mutedStyle = TextStyle(
+        color = ColorProvider(WidgetMuted),
+        fontSize = spec.labelFontSizeSp.sp,
+    )
+    Column(
+        // Beside rings the text takes a ring's height, so names in a row stay level.
+        modifier = if (besideRings) GlanceModifier.height(spec.chartSizeDp.dp) else GlanceModifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = value,
+            style = TextStyle(
+                color = ColorProvider(WidgetFg),
+                fontSize = (if (primary.isAmount) spec.amountFontSizeSp(value) else spec.labelFontSizeSp).sp,
+                fontWeight = FontWeight.Bold,
+            ),
+            maxLines = 1,
+        )
+        secondary?.let {
+            Text(
+                text = if (it.isTextOnly) secondaryTextLine(it) else it.displayValue(fillMode),
+                style = mutedStyle,
+                maxLines = 1,
+            )
+        }
+    }
+    Text(text = name, style = mutedStyle, maxLines = 1)
+    // Ring cells this narrow have a second caption line.
+    if (besideRings && spec.stackCaption) Text(text = "", style = mutedStyle, maxLines = 1)
+}
+
 /** Provider name and value: a compact centered group, or two lines in a narrow row cell. */
 @Composable
 private fun OverviewCaption(name: String, value: String, spec: ResponsiveOverviewSpec) {
@@ -500,7 +588,7 @@ internal fun overviewValue(
         ?.takeIf { pair.size == 1 && state.metrics.size > 1 && !primary.hasReset }
     val value = listOfNotNull(
         primary,
-        secondary?.takeIf { it.percentUsed != null || it.countValue != null },
+        secondary?.takeIf { it.hasValue },
     ).joinToString(" · ") { it.displayValue(fillMode) }
     return listOfNotNull(window, value).joinToString(" ")
 }
@@ -656,7 +744,7 @@ private fun ProviderWidgetContent(
                     style = TextStyle(color = ColorProvider(WidgetMuted), fontSize = 12.sp),
                 )
             }
-            style == DetailVisualizationStyle.ORBIT && current.isNotEmpty() -> {
+            style == DetailVisualizationStyle.ORBIT && current.any { !it.isTextOnly } -> {
                 val ringMetrics = current.filter { it.percentUsed != null }.take(2)
                 val legendMetrics = orbitLegendMetrics(current)
                 val primary = ringMetrics.getOrNull(0)
@@ -689,7 +777,7 @@ private fun ProviderWidgetContent(
                     Column {
                         legendMetrics.forEachIndexed { index, metric ->
                             val tint = when {
-                                metric.countValue != null -> WidgetMuted
+                                metric.countValue != null || metric.isTextOnly -> WidgetMuted
                                 index == 0 -> OrbitBlue
                                 else -> OrbitOrange
                             }
@@ -729,6 +817,10 @@ private fun MetricLine(metric: UsageMetric, compact: Boolean, fillMode: UsageFil
         shortMetricLabel(metric, fillMode)
     } else {
         metricLabelForMode(metric.id, metric.label, fillMode)
+    }
+    if (metric.isTextOnly) {
+        TextMetricLine(label = label, metric = metric, fillMode = fillMode)
+        return
     }
     Column(modifier = GlanceModifier.fillMaxWidth()) {
         Row(modifier = GlanceModifier.fillMaxWidth()) {
@@ -775,6 +867,32 @@ private fun MetricLine(metric: UsageMetric, compact: Boolean, fillMode: UsageFil
     }
 }
 
+/** Label above value, so a long state such as "Needs Admin key" wraps instead of being cut off. */
+@Composable
+private fun TextMetricLine(label: String, metric: UsageMetric, fillMode: UsageFillMode) {
+    Column(modifier = GlanceModifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            style = TextStyle(color = ColorProvider(WidgetMuted), fontSize = 11.sp),
+            maxLines = 1,
+        )
+        Text(
+            text = metric.displayValue(fillMode),
+            style = TextStyle(
+                color = ColorProvider(WidgetFg),
+                fontSize = if (metric.isAmount) 20.sp else 12.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+        )
+        metric.resetsAtEpochMs?.let { reset ->
+            Text(
+                text = "Resets ${relativeTime(reset)}",
+                style = TextStyle(color = ColorProvider(WidgetMuted), fontSize = 10.sp),
+            )
+        }
+    }
+}
+
 private fun shortMetricLabel(
     metric: UsageMetric,
     fillMode: UsageFillMode = UsageFillMode.DRAIN,
@@ -787,14 +905,13 @@ private fun shortMetricLabel(
     UsageMetricPreferences.ELEVENLABS_CREDITS ->
         if (fillMode == UsageFillMode.DRAIN) "Credits" else "Used"
     UsageMetricPreferences.ELEVENLABS_REMAINING -> "Left"
-    else -> UsageMetricPreferences.t3CodeShortLabel(metric.id) ?: metricLabelForMode(
-        metric.id,
-        metric.label,
-        fillMode,
-    ).replace(" Window", "")
-        .replace(" (7 day)", "")
-        .replace(" (session)", "")
-        .take(14)
+    else -> UsageMetricPreferences.t3CodeShortLabel(metric.id)
+        ?: metric.shortLabel?.takeIf { metric.isTextOnly }
+        ?: metricLabelForMode(metric.id, metric.label, fillMode)
+            .replace(" Window", "")
+            .replace(" (7 day)", "")
+            .replace(" (session)", "")
+            .take(14)
 }
 
 @Composable

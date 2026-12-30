@@ -6,6 +6,7 @@ enum UsageProvider: String, CaseIterable, Identifiable {
     case grok
     case antigravity
     case elevenLabs
+    case venice
 
     var id: Self { self }
 
@@ -16,6 +17,7 @@ enum UsageProvider: String, CaseIterable, Identifiable {
         case .grok: return "Grok Build"
         case .antigravity: return "Antigravity"
         case .elevenLabs: return "ElevenLabs"
+        case .venice: return "Venice"
         }
     }
 
@@ -26,6 +28,7 @@ enum UsageProvider: String, CaseIterable, Identifiable {
         case .grok: return "Grok Build"
         case .antigravity: return "Antigravity"
         case .elevenLabs: return "ElevenLabs"
+        case .venice: return "Venice AI"
         }
     }
 
@@ -36,6 +39,7 @@ enum UsageProvider: String, CaseIterable, Identifiable {
         case .grok: return "hammer"
         case .antigravity: return "atom"
         case .elevenLabs: return "waveform"
+        case .venice: return "theatermasks"
         }
     }
 
@@ -50,6 +54,8 @@ enum UsageProvider: String, CaseIterable, Identifiable {
             return nil
         case .elevenLabs:
             return URL(string: "https://elevenlabs.io/app/subscription/")!
+        case .venice:
+            return URL(string: "https://venice.ai/settings/api")!
         }
     }
 }
@@ -161,6 +167,10 @@ enum UsagePresentationDefaults {
 enum UsageMetricKind: Equatable {
     case percentage(Double?)
     case count(Int?)
+    /// US dollars. Nil when the provider didn't give the amount.
+    case amount(Double?)
+    /// A value the provider only gives with something the user hasn't added, such as "Admin key".
+    case needs(String)
 }
 
 struct UsagePresentationMetric: Identifiable, Equatable {
@@ -235,8 +245,8 @@ struct UsagePresentationMetric: Identifiable, Equatable {
 
     var hasDisplayValue: Bool {
         switch kind {
-        case .percentage(.some), .count(.some): return true
-        case .percentage(.none), .count(.none): return false
+        case .percentage(.some), .count(.some), .amount(.some): return true
+        case .percentage(.none), .count(.none), .amount(.none), .needs: return false
         }
     }
 
@@ -245,11 +255,39 @@ struct UsagePresentationMetric: Identifiable, Equatable {
         switch kind {
         case .percentage(let percent?):
             return "\(Int(round(percent)))%"
-        case .percentage(nil), .count(nil):
+        case .percentage(nil), .count(nil), .amount(nil):
             return "—"
         case .count(let count?):
             return count.formatted(.number.grouping(.automatic))
+        case .amount(let amount?):
+            return ExtraUsage.formatUSD(amount)
+        case .needs(let requirement):
+            return "Needs \(requirement)"
         }
+    }
+
+    /// A state in words needs its own line where space is tight: beside "Spent", "Needs Admin
+    /// key" gets cut off or reads as the amount. Nil for everything with a value.
+    var stateLine: String? {
+        guard case .needs(let requirement) = kind else { return nil }
+        return "\(shortLabel): needs \(requirement)"
+    }
+
+    /// An amount cut to about five characters for the menu bar: "$2.88", "$225", "$1.2K".
+    /// Cut, not rounded, so it never shows more money than there is.
+    static func menuBarAmount(_ amount: Double) -> String {
+        let size = (abs(amount) * 100).rounded() / 100
+        let digits: String
+        if size < 10 {
+            digits = String(format: "%.2f", size)
+        } else if size < 1_000 {
+            digits = String(format: "%.0f", size.rounded(.down))
+        } else if size < 10_000 {
+            digits = String(format: "%.1fK", (size / 100).rounded(.down) / 10)
+        } else {
+            digits = String(format: "%.0fK", (size / 1_000).rounded(.down))
+        }
+        return (amount < 0 && size > 0 ? "-$" : "$") + digits
     }
 
     /// Drawn bar/ring fraction for the popover: used share in fill, remaining share in drain.
@@ -268,7 +306,7 @@ struct UsagePresentationMetric: Identifiable, Equatable {
         }
     }
 
-    /// Overview-capsule value: used percent in fill, remaining percent in drain; counts unchanged.
+    /// Overview-card value: used percent in fill, remaining percent in drain; counts and amounts unchanged.
     func compactValueText(mode: UsageFillMode) -> String {
         guard case .percentage(let percent?) = kind else { return valueText }
         switch mode {
@@ -334,10 +372,12 @@ struct UsagePresentationMetric: Identifiable, Equatable {
         switch kind {
         case .percentage(let percent?):
             return "\(Int(round(percent))) percent"
-        case .percentage(nil), .count(nil):
+        case .percentage(nil), .count(nil), .amount(nil):
             return "Unavailable"
         case .count(let count?):
             return "\(count) available"
+        case .amount, .needs:
+            return valueText
         }
     }
 
@@ -378,6 +418,8 @@ enum UsagePresentationMetrics {
     static let openAIResetCreditsID = "openai.resetCredits"
     static let elevenLabsCreditsID = "elevenlabs.credits"
     static let elevenLabsRemainingID = "elevenlabs.remaining"
+    static let veniceBalanceID = "venice.balance"
+    static let veniceSpendID = "venice.spend"
 
     static func metrics(
         for provider: UsageProvider,
@@ -398,6 +440,8 @@ enum UsagePresentationMetrics {
             return t3CodeMetrics(.antigravity, usage: connectedService.t3CodeUsage[.antigravity])
         case .elevenLabs:
             return elevenLabsMetrics(connectedService.elevenLabsUsage)
+        case .venice:
+            return veniceMetrics(connectedService.veniceUsage)
         }
     }
 
@@ -411,7 +455,7 @@ enum UsagePresentationMetrics {
             preferred = [claudeFiveHourID, claudeSevenDayID]
         case .openAI:
             preferred = [openAIPrimaryID, openAISecondaryID, openAIResetCreditsID]
-        case .grok, .antigravity:
+        case .grok, .antigravity, .venice:
             preferred = [] // Already in display order.
         case .elevenLabs:
             preferred = [elevenLabsCreditsID, elevenLabsRemainingID]
@@ -466,7 +510,7 @@ enum UsagePresentationMetrics {
                 secondary: metrics.first(where: { $0.id == openAISecondaryID })
                     ?? metrics.first(where: { $0.id == openAIResetCreditsID })
             )
-        case .grok, .antigravity:
+        case .grok, .antigravity, .venice:
             return Array(metrics.prefix(2))
         case .elevenLabs:
             return compactPair(
@@ -742,6 +786,31 @@ enum UsagePresentationMetrics {
                 resetInterval: nil,
                 geometry: nil
             )
+        ]
+    }
+
+    /// Dollar amounts only. Venice gives no total or reset, so there is no share or pace to show.
+    static func veniceMetrics(_ usage: VeniceUsage?) -> [UsagePresentationMetric] {
+        func metric(_ id: String, _ label: String, _ shortLabel: String, _ kind: UsageMetricKind) -> UsagePresentationMetric {
+            UsagePresentationMetric(
+                id: id,
+                label: label,
+                shortLabel: shortLabel,
+                kind: kind,
+                resetDate: nil,
+                resetInterval: nil
+            )
+        }
+
+        let spend: UsageMetricKind
+        switch usage?.spend {
+        case .monthToDate(let amount, _): spend = .amount(amount)
+        case .needsAdminKey: spend = .needs("Admin key")
+        case .unavailable, nil: spend = .amount(nil)
+        }
+        return [
+            metric(veniceBalanceID, "Balance", "Left", .amount(usage?.balance)),
+            metric(veniceSpendID, usage?.spend.label ?? "Spent this month", "Spent", spend)
         ]
     }
 

@@ -3,10 +3,12 @@ import Foundation
 struct ConnectedServiceCredentials: Codable, Equatable {
     var openAISessionToken: String?
     var elevenLabsAPIKey: String?
+    var veniceAPIKey: String?
 
     var isEmpty: Bool {
         openAISessionToken?.isEmpty != false
             && elevenLabsAPIKey?.isEmpty != false
+            && veniceAPIKey?.isEmpty != false
     }
 }
 
@@ -101,6 +103,15 @@ enum ConnectedTokenNormalizer {
         }
 
         return trimmed
+    }
+
+    static func venice(_ input: String) -> String? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return firstMatch(
+            in: trimmed,
+            pattern: #"(?i)(?:bearer\s+|VENICE_API_KEY\s*=\s*)['"]?([^'"\s\\]+)"#
+        ) ?? trimmed
     }
 
     private static func firstMatch(in input: String, pattern: String) -> String? {

@@ -1,5 +1,6 @@
 package com.agentusagebar.android.widget
 
+import com.agentusagebar.android.data.model.UsageMetric
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -98,8 +99,25 @@ class ResponsiveWidgetLayoutTest {
                 assertTrue(size, usedHeight <= height - 6f - actionSpace + 0.01f)
                 // "Antigravity" is about 4.75 em wide, the longest name in a cell.
                 assertTrue(size, spec.labelFontSizeSp * 4.75f <= spec.cellWidthDp)
+                // A four-figure amount is about 5 em wide in bold.
+                assertTrue(size, spec.amountFontSizeSp("$1,225.08") * 5f <= spec.cellWidthDp)
             }
         }
+    }
+
+    @Test
+    fun `needs admin key is left out of a tight cell and the balance keeps its place`() {
+        val balance = UsageMetric("venice.balance", "Balance", detail = "$12,225.08", shortLabel = "Left")
+        val spend = UsageMetric("venice.spend", "Spent this month", detail = "$2.88", shortLabel = "Spent")
+        val needsKey = spend.copy(detail = "Needs Admin key")
+        val tight = responsiveOverviewSpec(320f, 110f, actionsAvailable = false, providerCount = 6)
+        val roomy = responsiveOverviewSpec(300f, 400f, actionsAvailable = false, providerCount = 6)
+
+        assertEquals(balance to null, tight.metricsThatFit(listOf(balance, needsKey)))
+        assertEquals(balance to null, tight.metricsThatFit(listOf(needsKey, balance)))
+        assertEquals(balance, tight.metricsThatFit(listOf(balance, spend)).first)
+        assertEquals(balance to null, roomy.metricsThatFit(listOf(spend.copy(detail = null), balance)))
+        assertEquals(balance to needsKey, roomy.metricsThatFit(listOf(balance, needsKey)))
     }
 
     @Test

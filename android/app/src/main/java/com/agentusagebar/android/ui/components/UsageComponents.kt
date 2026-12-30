@@ -155,8 +155,7 @@ private fun ProviderSummaryCard(
     }
 }
 
-private fun UsageMetric.hasSomethingToShow(): Boolean =
-    percentUsed != null || countValue != null || hasReset
+private fun UsageMetric.hasSomethingToShow(): Boolean = hasValue || hasReset
 
 @Composable
 private fun StatusChip(text: String, error: Boolean = false) {
@@ -185,6 +184,15 @@ private fun MiniMetricRow(
     metric: UsageMetric,
     fillMode: UsageFillMode = UsageFillMode.DRAIN,
 ) {
+    metric.stateLine?.let {
+        Text(
+            text = it,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+        )
+        return
+    }
     val compact = when (metric.id) {
         UsageMetricPreferences.CLAUDE_FIVE_HOUR -> "5h"
         UsageMetricPreferences.CLAUDE_SEVEN_DAY -> "7d"
@@ -194,7 +202,9 @@ private fun MiniMetricRow(
         UsageMetricPreferences.ELEVENLABS_CREDITS ->
             if (fillMode == UsageFillMode.DRAIN) "Credits" else "Used"
         UsageMetricPreferences.ELEVENLABS_REMAINING -> "Left"
-        else -> UsageMetricPreferences.t3CodeShortLabel(metric.id) ?: metric.label.take(6)
+        else -> UsageMetricPreferences.t3CodeShortLabel(metric.id)
+            ?: metric.shortLabel?.takeIf { metric.isTextOnly }
+            ?: metric.label.take(6)
     }
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(modifier = Modifier.fillMaxWidth()) {
@@ -337,7 +347,8 @@ fun OrbitUsageBlock(
                             .clip(CircleShape)
                             .background(
                                 when {
-                                    metric.countValue != null -> Color(0xFF9CA3AF)
+                                    metric.countValue != null || metric.isTextOnly ->
+                                        Color(0xFF9CA3AF)
                                     index == 0 -> Color(0xFF5B8CFF)
                                     else -> Color(0xFFFF9F0A)
                                 },
@@ -463,7 +474,10 @@ fun UsageMetricRow(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = if (metric.isAmount) Alignment.CenterVertically else Alignment.Top,
+        ) {
             Text(
                 text = metricLabelForMode(metric.id, metric.label, fillMode),
                 style = MaterialTheme.typography.bodyMedium,
@@ -482,13 +496,17 @@ fun UsageMetricRow(
                 if (!metric.hasReset) {
                     Text(
                         text = metric.displayValue(fillMode),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = if (metric.isAmount) {
+                            MaterialTheme.typography.titleLarge
+                        } else {
+                            MaterialTheme.typography.bodyMedium
+                        },
                         fontFamily = FontFamily.Monospace,
                     )
                 }
             }
         }
-        metric.detail?.let {
+        metric.detail?.takeIf { !metric.isTextOnly }?.let {
             Text(
                 text = it,
                 style = MaterialTheme.typography.bodySmall,

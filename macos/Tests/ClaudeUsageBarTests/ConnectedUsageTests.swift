@@ -203,6 +203,10 @@ final class ConnectedServiceCredentialsTests: XCTestCase {
             ConnectedTokenNormalizer.elevenLabs("ELEVENLABS_API_KEY=env-key"),
             "env-key"
         )
+        for copied in ["venice-key", " venice-key\n", "VENICE_API_KEY='venice-key'", "-H \"Authorization: Bearer venice-key\""] {
+            XCTAssertEqual(ConnectedTokenNormalizer.venice(copied), "venice-key", copied)
+        }
+        XCTAssertNil(ConnectedTokenNormalizer.venice("  "))
     }
 
     func testCredentialsFileUsesPrivatePermissions() throws {
@@ -1401,6 +1405,198 @@ final class ConnectedUsageServiceTests: XCTestCase {
         )
     }
 
+    // MARK: - Venice
+
+    /// Only the fields the app reads, in the shape of Venice's documented examples.
+    private nonisolated static let veniceBalance = #"{"data":{"apiTier":{"id":"paid","isCharged":true},"balances":{"USD":0.08,"DIEM":0,"BUNDLED_CREDITS":225}}}"#
+
+    private static var thisMonth: String { VeniceMonth(containing: Date()).prefix }
+
+    /// Answers the balance and spend calls and records the requests.
+    private func stubVenice(
+        balance: (Int, String) = (200, veniceBalance),
+        spend: (Int, String),
+        onRequest: @escaping (URLRequest) -> Void = { _ in }
+    ) {
+        ConnectedMockURLProtocol.handler = { request in
+            onRequest(request)
+            let (status, body): (Int, String)
+            switch request.url?.path {
+            case "/venice/api_keys/rate_limits": (status, body) = balance
+            case "/venice/billing/usage-analytics": (status, body) = spend
+            default: throw URLError(.badURL)
+            }
+            return (
+                HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!,
+                Data(body.utf8)
+            )
+        }
+    }
+
+    private func makeVeniceService(key: String? = "venice-key", environment: [String: String] = [:]) throws -> ConnectedUsageService {
+        let store = ConnectedServiceCredentialsStore(
+            directoryURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        )
+        if let key { try store.save(ConnectedServiceCredentials(veniceAPIKey: key)) }
+        return makeService(credentialsStore: store, environment: environment)
+    }
+
+    func testVeniceAdminKeyShowsBalanceAndThisMonthsSpend() async throws {
+        var requests: [URLRequest] = []
+        stubVenice(
+            spend: (200, """
+            {"lookback":"x","byDate":[
+              {"date":"\(Self.thisMonth)-02T00:00:00.000Z","USD":2.5,"DIEM":10},
+              {"date":"\(Self.thisMonth)-01","USD":0.38,"DIEM":0},
+              {"date":"2024-01-31T00:00:00.000Z","USD":99,"DIEM":0}
+            ],"byModel":[]}
+            """),
+            onRequest: { requests.append($0) }
+        )
+        let service = try makeVeniceService()
+
+        await service.fetchVeniceUsage()
+
+        let usage = try XCTUnwrap(service.veniceUsage)
+        XCTAssertEqual(usage.balance, 225.08, accuracy: 0.0001)
+        guard case .monthToDate(let spent, _) = usage.spend else { return XCTFail("\(usage.spend)") }
+        XCTAssertEqual(spent, 2.88, accuracy: 0.0001)
+        XCTAssertNil(service.veniceError)
+        XCTAssertEqual(requests.map(\.cachePolicy), [.reloadIgnoringLocalCacheData, .reloadIgnoringLocalCacheData])
+        XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "Authorization") }, ["Bearer venice-key", "Bearer venice-key"])
+        // Venice ignores a lone date without an error, so both have to be there.
+        let query = try XCTUnwrap(URLComponents(url: requests[1].url!, resolvingAgainstBaseURL: false)?.queryItems)
+        XCTAssertEqual(query.map(\.name), ["startDate", "endDate"])
+        XCTAssertEqual(query[0].value, "\(Self.thisMonth)-01")
+    }
+
+    func testVeniceKeepsTheBalanceWhenSpendNeedsAnAdminKey() async throws {
+        stubVenice(spend: (401, #"{"error":"Admin API key required"}"#))
+        let service = try makeVeniceService()
+
+        await service.fetchVeniceUsage()
+
+        XCTAssertEqual(try XCTUnwrap(service.veniceUsage).balance, 225.08, accuracy: 0.0001)
+        XCTAssertEqual(service.veniceUsage?.spend, .needsAdminKey)
+
+        // A balance Venice left out stays unknown instead of becoming a $0.00 row.
+        stubVenice(balance: (200, #"{"data":{"balances":{"USD":4}}}"#), spend: (401, ""))
+        await service.fetchVeniceUsage()
+        XCTAssertEqual(service.veniceUsage, VeniceUsage(planCredits: nil, usd: 4, diem: 0, spend: .needsAdminKey))
+        XCTAssertNil(service.veniceError)
+        XCTAssertNil(service.veniceBackoffUntil)
+    }
+
+    func testVeniceSpendFailuresAreNotAnAdminKeyProblem() async throws {
+        for (status, body) in [(500, ""), (400, ""), (429, ""), (200, #"{"unexpected":true}"#),
+                               (200, #"{"lookback":"7d","byDate":[]}"#),
+                               (200, #"{"byDate":[{"date":"12/29/2026","USD":5}]}"#)] {
+            stubVenice(spend: (status, body))
+            let service = try makeVeniceService()
+
+            await service.fetchVeniceUsage()
+
+            guard case .unavailable? = service.veniceUsage?.spend else {
+                XCTFail("\(status): \(String(describing: service.veniceUsage?.spend))")
+                continue
+            }
+            XCTAssertNil(service.veniceError)
+            XCTAssertEqual(service.veniceBackoffUntil != nil, status == 429)
+        }
+    }
+
+    func testVeniceRejectedKeyAndMissingBalancesAreErrorsRatherThanZeroDollars() async throws {
+        stubVenice(balance: (401, ""), spend: (401, ""))
+        let rejected = try makeVeniceService()
+        await rejected.fetchVeniceUsage()
+        XCTAssertNil(rejected.veniceUsage)
+        XCTAssertEqual(rejected.veniceError, "Venice rejected the API key. Update it in Settings.")
+
+        stubVenice(balance: (403, ""), spend: (403, ""))
+        let restricted = try makeVeniceService()
+        await restricted.fetchVeniceUsage()
+        XCTAssertEqual(restricted.veniceError?.contains("IP addresses"), true)
+
+        for body in [#"{"data":{"balances":{"DIEM":3}}}"#, #"{"data":{}}"#] {
+            var paths: [String?] = []
+            stubVenice(balance: (200, body), spend: (401, ""), onRequest: { paths.append($0.url?.path) })
+            let odd = try makeVeniceService()
+            await odd.fetchVeniceUsage()
+            XCTAssertEqual(paths, ["/venice/api_keys/rate_limits"])
+            XCTAssertNil(odd.veniceUsage)
+            XCTAssertNotNil(odd.veniceError)
+        }
+    }
+
+    func testVeniceDropsAnAnswerForAKeyThatWasClearedMeanwhile() async throws {
+        for (path, sent) in [("/venice/api_keys/rate_limits", 1), ("/venice/billing/usage-analytics", 2)] {
+            let service = try makeVeniceService()
+            var count = 0
+            stubVenice(spend: (429, ""), onRequest: { request in
+                count += 1
+                guard request.url?.path == path else { return }
+                DispatchQueue.main.sync { MainActor.assumeIsolated { service.clearVeniceAPIKey() } }
+            })
+
+            await service.fetchVeniceUsage()
+
+            XCTAssertEqual(count, sent, "A cleared key must not be sent again")
+            XCTAssertNil(service.veniceUsage)
+            XCTAssertNil(service.veniceLastUpdated)
+            XCTAssertNil(service.veniceBackoffUntil)
+            XCTAssertFalse(service.isVeniceConfigured)
+        }
+    }
+
+    func testVeniceRateLimitHoldsOffScheduledRefreshesOnly() async throws {
+        var count = 0
+        stubVenice(balance: (429, ""), spend: (401, ""), onRequest: { _ in count += 1 })
+        let service = try makeVeniceService()
+
+        await service.fetchVeniceUsage()
+        XCTAssertNotNil(service.veniceBackoffUntil)
+        await service.fetchVeniceUsage(trigger: .automatic)
+        XCTAssertEqual(count, 1)
+        await service.fetchVeniceUsage(trigger: .manual)
+        XCTAssertEqual(count, 2)
+    }
+
+    func testVeniceSnapshotGoesWhenThereIsNoKeyAtLaunch() async throws {
+        let store = UsageSnapshotStore(
+            directory: FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        )
+        store.update(provider: "venice", metrics: [])
+        let service = try makeVeniceService(key: nil)
+        service.snapshotStore = store
+
+        await service.fetchAll()
+
+        XCTAssertNil(store.currentSnapshot().providers["venice"])
+    }
+
+    func testVeniceKeyFallsBackToTheEnvironment() throws {
+        XCTAssertFalse(try makeVeniceService(key: nil).isVeniceConfigured)
+        let service = try makeVeniceService(key: nil, environment: ["VENICE_API_KEY": "env-key"])
+        XCTAssertTrue(service.isVeniceConfigured)
+        XCTAssertTrue(service.hasAnyConfiguredService)
+    }
+
+    func testVeniceMonthIsInUTCAndAsksThroughTomorrow() throws {
+        // 2026-12-31 23:30 UTC: already January to the east, and tomorrow is another year.
+        let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-31T23:30:00Z"))
+        let month = VeniceMonth(containing: date)
+        XCTAssertEqual(month.prefix, "2026-12")
+        XCTAssertEqual(month.name, "December")
+        XCTAssertEqual(month.queryItems.map(\.value), ["2026-12-01", "2027-01-01"])
+
+        let spend = try JSONDecoder().decode(VeniceAnalyticsResponse.self, from: Data(
+            #"{"byDate":[{"date":"2027-01-01T00:00:00.000Z","USD":5},{"date":"2026-12-31T00:00:00.000Z","USD":1.5}]}"#.utf8
+        ))
+        XCTAssertEqual(spend.total(in: month), 1.5)
+    }
+
     private func makeService(
         session: URLSession? = nil,
         openAIUsageEndpoint: URL = URL(string: "https://example.com/openai")!,
@@ -1417,6 +1613,7 @@ final class ConnectedUsageServiceTests: XCTestCase {
             openAIUsageEndpoint: openAIUsageEndpoint,
             openAIResetCreditsEndpoint: openAIResetCreditsEndpoint,
             elevenLabsSubscriptionEndpoint: elevenLabsSubscriptionEndpoint,
+            veniceBaseURL: URL(string: "https://example.com/venice")!,
             credentialsStore: credentialsStore,
             environment: environment,
             codexAuthLoader: codexAuthLoader ?? { nil },

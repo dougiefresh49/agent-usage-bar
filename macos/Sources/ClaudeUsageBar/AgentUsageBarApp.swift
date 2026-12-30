@@ -182,6 +182,7 @@ struct AgentUsageBarApp: App {
         case .openAI: return connectedService.isOpenAIConfigured
         case .grok, .antigravity: return connectedService.hasSource(for: menuBarProvider)
         case .elevenLabs: return connectedService.isElevenLabsConfigured
+        case .venice: return connectedService.isVeniceConfigured
         }
     }
 

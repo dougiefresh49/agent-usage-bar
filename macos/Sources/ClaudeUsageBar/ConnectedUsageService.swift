@@ -16,12 +16,16 @@ final class ConnectedUsageService: ObservableObject {
     @Published private(set) var openAIUsage: OpenAIUsageResponse?
     @Published private(set) var openAIResetCredits: OpenAIResetCreditsResponse?
     @Published private(set) var elevenLabsUsage: ElevenLabsSubscriptionResponse?
+    @Published private(set) var veniceUsage: VeniceUsage?
     @Published private(set) var openAIError: String?
     @Published private(set) var elevenLabsError: String?
+    @Published private(set) var veniceError: String?
     @Published private(set) var openAILastUpdated: Date?
     @Published private(set) var elevenLabsLastUpdated: Date?
+    @Published private(set) var veniceLastUpdated: Date?
     @Published private(set) var isOpenAIConfigured = false
     @Published private(set) var isElevenLabsConfigured = false
+    @Published private(set) var isVeniceConfigured = false
     @Published private(set) var openAICredentialSource: OpenAICredentialSource = .none
     @Published private(set) var openAIAccountID: String?
     @Published private(set) var openAITokenExpiry: Date?
@@ -38,6 +42,7 @@ final class ConnectedUsageService: ObservableObject {
     private let openAIUsageEndpoint: URL
     private let openAIResetCreditsEndpoint: URL
     private let elevenLabsSubscriptionEndpoint: URL
+    private let veniceBaseURL: URL
     private let credentialsStore: ConnectedServiceCredentialsStore
     private let environment: [String: String]
     private let codexAuthLoader: () -> CodexCLICredentials?
@@ -51,12 +56,16 @@ final class ConnectedUsageService: ObservableObject {
     private var isPollingPaused = false
     private(set) var openAIBackoffUntil: Date?
     private var elevenLabsBackoffUntil: Date?
+    private(set) var veniceBackoffUntil: Date?
     private(set) var openAIBackoffInterval: TimeInterval?
     private var elevenLabsBackoffInterval: TimeInterval?
+    private var veniceBackoffInterval: TimeInterval?
     private var openAIFetchTask: Task<Void, Never>?
     private var elevenLabsFetchTask: Task<Void, Never>?
+    private var veniceFetchTask: Task<Void, Never>?
     private var pendingManualOpenAIRefresh = false
     private var pendingManualElevenLabsRefresh = false
+    private var pendingManualVeniceRefresh = false
     private let lowPowerModeEnabled: () -> Bool
     private var lastWakeAt: Date?
 
@@ -76,7 +85,7 @@ final class ConnectedUsageService: ObservableObject {
     private(set) var installedPollingInterval: TimeInterval?
 
     var hasAnyConfiguredService: Bool {
-        isOpenAIConfigured || isElevenLabsConfigured
+        isOpenAIConfigured || isElevenLabsConfigured || isVeniceConfigured
     }
 
     init(
@@ -84,6 +93,7 @@ final class ConnectedUsageService: ObservableObject {
         openAIUsageEndpoint: URL = URL(string: "https://chatgpt.com/backend-api/wham/usage")!,
         openAIResetCreditsEndpoint: URL = URL(string: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits")!,
         elevenLabsSubscriptionEndpoint: URL = URL(string: "https://api.elevenlabs.io/v1/user/subscription")!,
+        veniceBaseURL: URL = URL(string: "https://api.venice.ai/api/v1")!,
         credentialsStore: ConnectedServiceCredentialsStore = ConnectedServiceCredentialsStore(),
         environment: [String: String] = ProcessInfo.processInfo.environment,
         codexAuthLoader: (() -> CodexCLICredentials?)? = nil,
@@ -100,6 +110,7 @@ final class ConnectedUsageService: ObservableObject {
         self.openAIUsageEndpoint = openAIUsageEndpoint
         self.openAIResetCreditsEndpoint = openAIResetCreditsEndpoint
         self.elevenLabsSubscriptionEndpoint = elevenLabsSubscriptionEndpoint
+        self.veniceBaseURL = veniceBaseURL
         self.credentialsStore = credentialsStore
         self.environment = environment
         self.codexAuthLoader = codexAuthLoader ?? {
@@ -168,6 +179,10 @@ final class ConnectedUsageService: ObservableObject {
             let stale = elevenLabsLastUpdated.map { now.timeIntervalSince($0) > interval } ?? true
             if stale { await fetchElevenLabsUsage(trigger: .automatic) }
         }
+        if isVeniceConfigured {
+            let stale = veniceLastUpdated.map { now.timeIntervalSince($0) > interval } ?? true
+            if stale { await fetchVeniceUsage(trigger: .automatic) }
+        }
         pollCompletionCount &+= 1
     }
 
@@ -176,7 +191,8 @@ final class ConnectedUsageService: ObservableObject {
         refreshT3CodeUsage()
         async let openAI: Void = fetchOpenAIUsage(trigger: trigger)
         async let elevenLabs: Void = fetchElevenLabsUsage(trigger: trigger)
-        _ = await (openAI, elevenLabs)
+        async let venice: Void = fetchVeniceUsage(trigger: trigger)
+        _ = await (openAI, elevenLabs, venice)
         pollCompletionCount &+= 1
     }
 
@@ -200,6 +216,35 @@ final class ConnectedUsageService: ObservableObject {
         try credentialsStore.save(credentials)
         updateConfiguredState()
         elevenLabsError = nil
+    }
+
+    func saveVeniceAPIKey(_ rawKey: String) throws {
+        guard let key = ConnectedTokenNormalizer.venice(rawKey) else { return }
+        var credentials = credentialsStore.load()
+        credentials.veniceAPIKey = key
+        try credentialsStore.save(credentials)
+        forgetVeniceUsage()
+    }
+
+    func clearVeniceAPIKey() {
+        var credentials = credentialsStore.load()
+        credentials.veniceAPIKey = nil
+        try? credentialsStore.save(credentials)
+        forgetVeniceUsage()
+        // The environment may still supply a key.
+        if isVeniceConfigured {
+            Task { await fetchVeniceUsage() }
+        }
+    }
+
+    /// Another key can belong to another account, so its numbers go when the key does.
+    private func forgetVeniceUsage() {
+        snapshotStore?.remove(provider: "venice")
+        veniceUsage = nil
+        veniceError = nil
+        veniceLastUpdated = nil
+        clearBackoff(provider: .venice)
+        updateConfiguredState()
     }
 
     func clearOpenAIToken() {
@@ -645,6 +690,124 @@ final class ConnectedUsageService: ObservableObject {
         }
     }
 
+    func fetchVeniceUsage(trigger: PollingBackoff.Trigger = .manual) async {
+        if let veniceFetchTask {
+            if trigger == .manual {
+                pendingManualVeniceRefresh = true
+            }
+            await veniceFetchTask.value
+            return
+        }
+
+        if !trigger.skipsBackoff,
+           PollingBackoff.shouldSkipForBackoff(until: veniceBackoffUntil) {
+            return
+        }
+        if !trigger.skipsDebounce,
+           PollingBackoff.shouldSkipScheduledPoll(lastSuccessfulFetch: veniceLastUpdated) {
+            return
+        }
+
+        let task = Task { [weak self] in
+            guard let self else { return }
+            repeat {
+                self.pendingManualVeniceRefresh = false
+                await self.performFetchVeniceUsage()
+            } while self.pendingManualVeniceRefresh
+        }
+        veniceFetchTask = task
+        await task.value
+        veniceFetchTask = nil
+        if pendingManualVeniceRefresh {
+            await fetchVeniceUsage(trigger: .manual)
+        }
+    }
+
+    private func performFetchVeniceUsage() async {
+        guard let apiKey = veniceAPIKey else {
+            // A key from the environment can be gone at the next launch; its balance goes too.
+            snapshotStore?.remove(provider: "venice")
+            return
+        }
+
+        do {
+            let data = try await responseData(
+                for: veniceRequest("api_keys/rate_limits", apiKey: apiKey),
+                serviceName: "Venice"
+            )
+            guard var usage = try JSONDecoder().decode(VeniceRateLimitsResponse.self, from: data).usage() else {
+                throw ConnectedUsageError.invalidResponse("Venice")
+            }
+            // Don't send a key that was changed or cleared during the first request.
+            guard veniceAPIKey == apiKey else { return }
+            usage.spend = await fetchVeniceSpend(apiKey: apiKey)
+            guard veniceAPIKey == apiKey else { return }
+            veniceUsage = usage
+            veniceError = nil
+            veniceLastUpdated = Date()
+            snapshotStore?.update(provider: "venice", metrics: UsageSnapshotStore.veniceMetrics(for: usage))
+        } catch {
+            guard veniceAPIKey == apiKey else { return }
+            if case .rateLimited(_, let retryAfter)? = error as? ConnectedUsageError {
+                applyBackoff(provider: .venice, retryAfter: retryAfter)
+            }
+            switch error {
+            case ConnectedUsageError.http(_, 401):
+                veniceError = "Venice rejected the API key. Update it in Settings."
+            case ConnectedUsageError.http(_, 403):
+                veniceError = "Venice only accepts this API key from certain IP addresses, and this Mac isn't on one."
+            case is DecodingError:
+                veniceError = ConnectedUsageError.invalidResponse("Venice").localizedDescription
+            default:
+                veniceError = error.localizedDescription
+            }
+            snapshotStore?.update(provider: "venice", error: veniceError)
+        }
+    }
+
+    /// Never throws: the balance is worth showing whatever happens to the spend.
+    private func fetchVeniceSpend(apiKey: String) async -> VeniceSpend {
+        let month = VeniceMonth(containing: Date())
+        do {
+            let data = try await responseData(
+                for: veniceRequest("billing/usage-analytics", query: month.queryItems, apiKey: apiKey),
+                serviceName: "Venice"
+            )
+            clearBackoff(provider: .venice)
+            guard let total = try JSONDecoder().decode(VeniceAnalyticsResponse.self, from: data)
+                .total(in: month) else { throw ConnectedUsageError.invalidResponse("Venice") }
+            return .monthToDate(total, month: month.name)
+        } catch ConnectedUsageError.http(_, 401) {
+            // The same key just read the balance, so it is valid and only lacks Admin access.
+            clearBackoff(provider: .venice)
+            return .needsAdminKey
+        } catch ConnectedUsageError.rateLimited(_, let retryAfter) {
+            if veniceAPIKey == apiKey { applyBackoff(provider: .venice, retryAfter: retryAfter) }
+            return .unavailable("Venice is limiting spend requests. The app will try again.")
+        } catch {
+            clearBackoff(provider: .venice)
+            return .unavailable("Venice couldn't return this month's spend.")
+        }
+    }
+
+    private func veniceRequest(
+        _ path: String,
+        query: [URLQueryItem] = [],
+        apiKey: String
+    ) -> URLRequest {
+        var url = veniceBaseURL.appendingPathComponent(path)
+        if !query.isEmpty { url.append(queryItems: query) }
+        // The cache goes by URL, so it could answer a new key with the last account's balance.
+        var request = URLRequest(
+            url: url,
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: PollingBackoff.usageRequestTimeout
+        )
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return request
+    }
+
     private func openAIResponseData(
         endpoint: URL,
         token: String,
@@ -694,7 +857,7 @@ final class ConnectedUsageService: ObservableObject {
     }
 
     private enum BackoffProvider {
-        case openAI, elevenLabs
+        case openAI, elevenLabs, venice
     }
 
     private func applyBackoff(provider: BackoffProvider, retryAfter: TimeInterval?) {
@@ -706,6 +869,7 @@ final class ConnectedUsageService: ObservableObject {
         switch provider {
         case .openAI: current = openAIBackoffInterval ?? base
         case .elevenLabs: current = elevenLabsBackoffInterval ?? base
+        case .venice: current = veniceBackoffInterval ?? base
         }
         let delay = PollingBackoff.backoffInterval(
             retryAfter: retryAfter,
@@ -719,6 +883,9 @@ final class ConnectedUsageService: ObservableObject {
         case .elevenLabs:
             elevenLabsBackoffInterval = delay
             elevenLabsBackoffUntil = until
+        case .venice:
+            veniceBackoffInterval = delay
+            veniceBackoffUntil = until
         }
     }
 
@@ -730,6 +897,9 @@ final class ConnectedUsageService: ObservableObject {
         case .elevenLabs:
             elevenLabsBackoffInterval = nil
             elevenLabsBackoffUntil = nil
+        case .venice:
+            veniceBackoffInterval = nil
+            veniceBackoffUntil = nil
         }
     }
 
@@ -784,6 +954,11 @@ final class ConnectedUsageService: ObservableObject {
         return nil
     }
 
+    private var veniceAPIKey: String? {
+        credentialsStore.load().veniceAPIKey
+            ?? environment["VENICE_API_KEY"].flatMap(ConnectedTokenNormalizer.venice)
+    }
+
     private func updateConfiguredState() {
         let stored = credentialsStore.load()
         hasStoredOpenAIToken = stored.openAISessionToken != nil
@@ -808,6 +983,7 @@ final class ConnectedUsageService: ObservableObject {
         }
 
         isElevenLabsConfigured = elevenLabsAPIKey != nil
+        isVeniceConfigured = veniceAPIKey != nil
     }
 
     private func currentOpenAICredentialIdentity() -> String? {

@@ -105,6 +105,8 @@ struct PopoverView: View {
                                 style: detailStyle,
                                 metrics: presentationMetrics(for: .elevenLabs)
                             )
+                        case .venice:
+                            VeniceUsageView(service: connectedService)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -150,6 +152,11 @@ struct PopoverView: View {
         }
         .onChange(of: connectedService.isElevenLabsConfigured) { _, isConfigured in
             if !isConfigured && selectedProvider == .elevenLabs {
+                selectedProvider = .claude
+            }
+        }
+        .onChange(of: connectedService.isVeniceConfigured) { _, isConfigured in
+            if !isConfigured && selectedProvider == .venice {
                 selectedProvider = .claude
             }
         }
@@ -295,7 +302,8 @@ struct PopoverView: View {
         [
             service.lastUpdated,
             connectedService.openAILastUpdated,
-            connectedService.elevenLabsLastUpdated
+            connectedService.elevenLabsLastUpdated,
+            connectedService.veniceLastUpdated
         ]
         .compactMap { $0 }
         .max()
@@ -425,6 +433,16 @@ private struct ProviderOverview: View {
                     isConfigured: true,
                     metrics: summaryMetrics(for: .elevenLabs),
                     error: connectedService.elevenLabsError
+                )
+            )
+        }
+        if connectedService.isVeniceConfigured {
+            values.append(
+                ProviderSummary(
+                    provider: .venice,
+                    isConfigured: true,
+                    metrics: summaryMetrics(for: .venice),
+                    error: connectedService.veniceError
                 )
             )
         }
@@ -561,6 +579,19 @@ private struct OverviewMetricRow: View {
     private let barHeight: CGFloat = 5
 
     var body: some View {
+        if let stateLine = metric.stateLine {
+            Text(stateLine)
+                .usageFont(.overviewLabel)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            valueRow
+        }
+    }
+
+    private var valueRow: some View {
         VStack(spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(metric.shortLabel(mode: fillMode))
@@ -1276,25 +1307,25 @@ private struct ElevenLabsUsageView: View {
 
                 Divider()
 
-                elevenLabsValueRow(
+                providerValueRow(
                     "Plan",
                     value: usage.tier.map(displayName) ?? "—"
                 )
-                elevenLabsValueRow(
+                providerValueRow(
                     "Total credits",
                     value: formattedCredits(usage.characterLimit)
                 )
-                elevenLabsValueRow(
+                providerValueRow(
                     "Credits used",
                     value: formattedCredits(usage.characterCount)
                 )
-                elevenLabsValueRow(
+                providerValueRow(
                     "Credits remaining",
                     value: formattedCredits(usage.creditsRemaining)
                 )
 
                 if let billingPeriod = usage.billingPeriod {
-                    elevenLabsValueRow(
+                    providerValueRow(
                         "Billing cycle",
                         value: displayName(
                             billingPeriod.replacingOccurrences(
@@ -1306,7 +1337,7 @@ private struct ElevenLabsUsageView: View {
                 }
 
                 if let used = usage.voiceSlotsUsed, let limit = usage.voiceLimit {
-                    elevenLabsValueRow(
+                    providerValueRow(
                         "Voice slots",
                         value: "\(used.formatted()) of \(limit.formatted())"
                     )
@@ -1314,14 +1345,14 @@ private struct ElevenLabsUsageView: View {
 
                 if let used = usage.professionalVoiceSlotsUsedInWorkspace,
                    let limit = usage.professionalVoiceLimit {
-                    elevenLabsValueRow(
+                    providerValueRow(
                         "Professional voices",
                         value: "\(used.formatted()) of \(limit.formatted())"
                     )
                 }
 
                 if let resetDate = usage.nextResetDate {
-                    elevenLabsValueRow(
+                    providerValueRow(
                         "Next reset",
                         value: resetDate.formatted(
                             date: .abbreviated,
@@ -1330,33 +1361,13 @@ private struct ElevenLabsUsageView: View {
                     )
                 }
             }
-            .padding(10)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.04))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(Color.primary.opacity(0.09), lineWidth: 1)
-            )
+            .modifier(ProviderDetailBox())
         } else {
             loadingOrError(service.elevenLabsError)
         }
 
         if let error = service.elevenLabsError, service.elevenLabsUsage != nil {
             errorLabel(error)
-        }
-    }
-
-    private func elevenLabsValueRow(_ label: String, value: String) -> some View {
-        HStack {
-            Text(label)
-                .usageFont(.supporting)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Text(value)
-                .usageFont(.legendEmphasized)
-                .monospacedDigit()
         }
     }
 
@@ -1369,6 +1380,86 @@ private struct ElevenLabsUsageView: View {
             .replacingOccurrences(of: "_", with: " ")
             .capitalized
     }
+}
+
+private struct VeniceUsageView: View {
+    @ObservedObject var service: ConnectedUsageService
+
+    var body: some View {
+        ProviderHeader(provider: .venice)
+
+        if !service.isVeniceConfigured {
+            configurePrompt("Add a Venice API key in Settings.")
+        } else if let usage = service.veniceUsage {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Balance")
+                        .usageFont(.legendEmphasized)
+                    Spacer()
+                    Text(ExtraUsage.formatUSD(usage.balance))
+                        .usageFont(.moneyHeadline)
+                        .monospacedDigit()
+                }
+                if let planCredits = usage.planCredits {
+                    providerValueRow("Plan credits", value: ExtraUsage.formatUSD(planCredits))
+                }
+                if let usd = usage.usd {
+                    providerValueRow("USD balance", value: ExtraUsage.formatUSD(usd))
+                }
+                if usage.diem != 0 {
+                    providerValueRow("DIEM", value: usage.diemText)
+                }
+
+                Divider()
+
+                switch usage.spend {
+                case .monthToDate(let amount, _):
+                    providerValueRow(usage.spend.label, value: ExtraUsage.formatUSD(amount))
+                case .needsAdminKey:
+                    providerValueRow(usage.spend.label, value: VeniceSpend.needsAdminKeyText)
+                    providerDetailRow("Venice only shows spend to an Admin key, which has full access to your account. If you want this figure, save one in Settings.")
+                case .unavailable(let reason):
+                    providerValueRow(usage.spend.label, value: "—")
+                    providerDetailRow(reason)
+                }
+            }
+            .modifier(ProviderDetailBox())
+        } else {
+            loadingOrError(service.veniceError)
+        }
+
+        if let error = service.veniceError, service.veniceUsage != nil {
+            errorLabel(error)
+        }
+    }
+}
+
+private struct ProviderDetailBox: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(10)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(0.04))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(Color.primary.opacity(0.09), lineWidth: 1)
+            )
+    }
+}
+
+private func providerValueRow(_ label: String, value: String) -> some View {
+    HStack {
+        Text(label)
+            .usageFont(.supporting)
+            .foregroundStyle(.secondary)
+        Spacer()
+        Text(value)
+            .usageFont(.legendEmphasized)
+            .monospacedDigit()
+    }
+    .accessibilityElement(children: .combine)
 }
 
 private func configurePrompt(_ text: String) -> some View {
@@ -1645,6 +1736,7 @@ private enum UsageFontRole {
     case legend
     case legendEmphasized
     case orbitTime
+    case moneyHeadline
 
     func font(for size: UsageTextSize) -> Font {
         switch (self, size) {
@@ -1667,6 +1759,10 @@ private enum UsageFontRole {
         case (.overviewMetric, .compact): return .callout.weight(.semibold)
         case (.overviewMetric, .comfortable): return .body.weight(.semibold)
         case (.overviewMetric, .large): return .title3.weight(.semibold)
+
+        case (.moneyHeadline, .compact): return .title3.weight(.semibold)
+        case (.moneyHeadline, .comfortable): return .title2.weight(.semibold)
+        case (.moneyHeadline, .large): return .title.weight(.semibold)
 
         case (.detailHeader, .compact): return .subheadline.weight(.semibold)
         case (.detailHeader, .comfortable): return .headline

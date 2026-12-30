@@ -27,6 +27,7 @@ class UsageMetricPreferencesTest {
             "https://elevenlabs.io/app/subscription/",
             UsageProvider.ELEVENLABS.usagePageUrl,
         )
+        assertEquals("https://venice.ai/settings/api", UsageProvider.VENICE.usagePageUrl)
     }
 
     @Test
@@ -147,7 +148,7 @@ class UsageMetricPreferencesTest {
     @Test
     fun providersKeepTheirDisplayOrder() {
         assertEquals(
-            listOf("CLAUDE", "OPENAI", "GROK", "ANTIGRAVITY", "ELEVENLABS"),
+            listOf("CLAUDE", "OPENAI", "GROK", "ANTIGRAVITY", "ELEVENLABS", "VENICE"),
             UsageProvider.entries.map { it.name },
         )
     }
@@ -225,6 +226,17 @@ class UsageMetricPreferencesTest {
             UsageMetricPreferences.ANTIGRAVITY_CLAUDE_GPT_FIVE_HOUR,
             antigravity.primaryMetric,
         )
+    }
+
+    @Test
+    fun syncedVenicePreferenceAppliesAndDefaultsToBalanceThenSpend() {
+        val prefs = mutablePreferencesOf()
+        prefs.applySync(appearanceSync("venice", "", ""))
+        val settings = SettingsStore.appSettings(prefs)
+
+        assertEquals(UsageProvider.VENICE, settings.widgetProvider)
+        assertEquals("venice.balance", settings.primaryMetric)
+        assertEquals("venice.spend", settings.secondaryMetric)
     }
 
     private fun appearanceSync(provider: String, primary: String, secondary: String) =

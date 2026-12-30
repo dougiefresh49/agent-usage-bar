@@ -17,6 +17,7 @@ struct SettingsWindowContent: View {
     @State private var selectedTab: SettingsTab = .general
     @State private var openAIToken = ""
     @State private var elevenLabsAPIKey = ""
+    @State private var veniceAPIKey = ""
     @State private var credentialMessage: String?
     @AppStorage(UsagePresentationDefaults.menuBarProviderKey)
     private var menuBarProviderRaw = UsagePresentationDefaults.menuBarProvider.rawValue
@@ -286,6 +287,36 @@ struct SettingsWindowContent: View {
                 }
             }
 
+            Section("Venice AI") {
+                Text("Any Venice API key shows your balance. An Admin key also shows what you have spent this month, but it has full access to your Venice account, so use one only if you want that figure. The key is sent only to api.venice.ai and saved locally.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                CredentialSecureField(
+                    title: connectedService.isVeniceConfigured
+                        ? "API key configured"
+                        : "Venice API key",
+                    text: $veniceAPIKey
+                )
+
+                HStack {
+                    Button("Save API Key") {
+                        saveVeniceAPIKey()
+                    }
+                    .disabled(
+                        veniceAPIKey
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                            .isEmpty
+                    )
+
+                    if connectedService.isVeniceConfigured {
+                        Button("Clear", role: .destructive) {
+                            connectedService.clearVeniceAPIKey()
+                        }
+                    }
+                }
+            }
+
             if let credentialMessage {
                 Section {
                     Text(credentialMessage)
@@ -390,6 +421,17 @@ struct SettingsWindowContent: View {
             Task { await connectedService.fetchElevenLabsUsage() }
         } catch {
             credentialMessage = "Could not save ElevenLabs API key: \(error.localizedDescription)"
+        }
+    }
+
+    private func saveVeniceAPIKey() {
+        do {
+            try connectedService.saveVeniceAPIKey(veniceAPIKey)
+            veniceAPIKey = ""
+            credentialMessage = "Venice API key saved locally."
+            Task { await connectedService.fetchVeniceUsage() }
+        } catch {
+            credentialMessage = "Could not save Venice API key: \(error.localizedDescription)"
         }
     }
 
@@ -600,10 +642,15 @@ func launchAtLoginInstallDirectories(fileManager: FileManager = .default) -> [UR
 private struct CredentialSecureField: View {
     let title: String
     @Binding var text: String
+    @FocusState private var isFocused: Bool
 
     var body: some View {
-        SecureField(title, text: $text)
+        // A grouped form shows a field's title as a label beside it, and only the other half takes
+        // clicks. As a prompt, the title sits inside the field and the whole box works.
+        SecureField(title, text: $text, prompt: Text(title))
+            .labelsHidden()
             .textFieldStyle(.plain)
+            .focused($isFocused)
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .background(
@@ -614,6 +661,9 @@ private struct CredentialSecureField: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.28), lineWidth: 1)
             )
+            // The field doesn't cover the padding inside the outline.
+            .contentShape(Rectangle())
+            .onTapGesture { isFocused = true }
     }
 }
 

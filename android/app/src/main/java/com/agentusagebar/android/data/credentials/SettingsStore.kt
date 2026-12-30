@@ -290,6 +290,7 @@ class SettingsStore(private val context: Context) {
             "grok" -> UsageProvider.GROK
             "antigravity" -> UsageProvider.ANTIGRAVITY
             "elevenLabs" -> UsageProvider.ELEVENLABS
+            "venice" -> UsageProvider.VENICE
             else -> null
         }
     }

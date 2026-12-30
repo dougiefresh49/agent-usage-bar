@@ -18,6 +18,58 @@ final class UsagePresentationTests: XCTestCase {
             UsageProvider.elevenLabs.usagePageURL?.absoluteString,
             "https://elevenlabs.io/app/subscription/"
         )
+        XCTAssertEqual(
+            UsageProvider.venice.usagePageURL?.absoluteString,
+            "https://venice.ai/settings/api"
+        )
+    }
+
+    func testVeniceShowsDollarsAndNeverAPercent() {
+        let usage = VeniceUsage(planCredits: 225, usd: 0.08, diem: 0, spend: .monthToDate(2.88, month: "December"))
+        let metrics = UsagePresentationMetrics.veniceMetrics(usage)
+
+        XCTAssertEqual(metrics.map(\.valueText), ["$225.08", "$2.88"])
+        XCTAssertEqual(metrics[1].label, "Spent in December")
+        XCTAssertEqual(UsageSnapshotStore.veniceMetrics(for: usage)[1].label, "Spent in December")
+        for mode in UsageFillMode.allCases {
+            XCTAssertEqual(metrics.map { $0.compactValueText(mode: mode) }, ["$225.08", "$2.88"])
+        }
+        XCTAssertTrue(metrics.allSatisfy { $0.normalizedProgress == nil && $0.pace() == nil && $0.headlineText(mode: .fill) == nil })
+        XCTAssertEqual(UsagePresentationMetrics.detailPair(for: .venice, available: metrics), metrics)
+        XCTAssertEqual(
+            UsageSnapshotStore.veniceMetrics(for: usage).map { [$0.id, $0.valueText, $0.percentUsed?.description] },
+            [["balance", "$225.08", nil], ["spend", "$2.88", nil]]
+        )
+    }
+
+    func testVeniceTellsAMissingAdminKeyFromMissingSpend() {
+        var usage = VeniceUsage(planCredits: 0, usd: 0, diem: 12.5, spend: .needsAdminKey)
+        let needsKey = UsagePresentationMetrics.veniceMetrics(usage)[1]
+        XCTAssertEqual(needsKey.valueText, "Needs Admin key")
+        XCTAssertEqual(needsKey.accessibilityValue, "Needs Admin key")
+        XCTAssertEqual(needsKey.stateLine, "Spent: needs Admin key")
+        XCTAssertNil(UsagePresentationMetrics.veniceMetrics(usage)[0].stateLine)
+        XCTAssertEqual(
+            UsageSnapshotStore.veniceMetrics(for: usage).map(\.valueText),
+            ["$0.00", "Needs Admin key", "12.5"]
+        )
+
+        usage.spend = .unavailable("down")
+        XCTAssertEqual(UsagePresentationMetrics.veniceMetrics(usage)[1].valueText, "—")
+        XCTAssertNil(UsageSnapshotStore.veniceMetrics(for: usage)[1].valueText)
+        XCTAssertTrue(UsagePresentationMetrics.veniceMetrics(nil).allSatisfy { !$0.hasDisplayValue })
+    }
+
+    func testMenuBarAmountsStayWithinFiveCharacters() {
+        let expected: [(Double, String)] = [
+            (0, "$0.00"), (2.88, "$2.88"), (9.994, "$9.99"), (9.996, "$10"), (99.6, "$99"),
+            (225.08, "$225"), (999.6, "$999"), (1_950, "$1.9K"), (9_960, "$9.9K"), (22_500, "$22K")
+        ]
+        for (amount, text) in expected {
+            XCTAssertEqual(UsagePresentationMetric.menuBarAmount(amount), text)
+        }
+        XCTAssertEqual(UsagePresentationMetric.menuBarAmount(-0.5), "-$0.50")
+        XCTAssertEqual(UsagePresentationMetric.menuBarAmount(-0.001), "$0.00")
     }
 
     func testUsageTextSizeDefaultsToComfortableAndLargeUsesTwoColumns() {

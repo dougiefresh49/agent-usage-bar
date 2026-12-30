@@ -1,6 +1,7 @@
 package com.agentusagebar.android.data.sync
 
 import com.agentusagebar.android.data.model.ProviderUsageState
+import com.agentusagebar.android.data.model.UsageFillMode
 import com.agentusagebar.android.data.model.UsageMetric
 import com.agentusagebar.android.data.model.UsageMetricPreferences
 import com.agentusagebar.android.data.model.UsageProvider
@@ -228,6 +229,82 @@ class UsageSnapshotDocumentTest {
         // The Mac's clock running ahead of the phone's is not a check in the future.
         assertEquals("moments ago", checkedAge(grok, checkedAt - 5 * 60_000L))
     }
+
+    @Test
+    fun veniceAmountsReadAsTextInBothFillModes() {
+        val venice = venice(
+            """{"id": "spend", "label": "Spent this month", "shortLabel": "Spent", "valueText": "$2.88"},
+               {"id": "diem", "label": "DIEM", "shortLabel": "DIEM", "valueText": "12.5"}""",
+        )
+        assertEquals(
+            listOf("venice.balance", "venice.spend", "venice.diem"),
+            venice.metrics.map { it.id },
+        )
+        for (mode in UsageFillMode.entries) {
+            assertEquals(
+                listOf("$225.08", "$2.88", "12.5"),
+                venice.metrics.map { it.displayValue(mode) },
+            )
+        }
+        assertTrue(venice.metrics.all { it.isAmount && it.pace() == null })
+    }
+
+    @Test
+    fun veniceSpendWithoutAnAdminKeyIsAStateAndMissingSpendIsADash() {
+        val needsKey = venice(
+            """{"id": "spend", "label": "Spent this month", "shortLabel": "Spent", "valueText": "Needs Admin key"}""",
+        )
+        assertEquals("Needs Admin key", needsKey.metrics[1].displayValue)
+        assertFalse(needsKey.metrics[1].isAmount)
+        assertNull(needsKey.error)
+
+        val missing = venice(
+            """{"id": "spend", "label": "Spent this month", "shortLabel": "Spent"}""",
+        ).metrics[1]
+        assertEquals("—", missing.displayValue)
+        // Text only, so no view draws an empty bar for it.
+        assertTrue(missing.isTextOnly)
+    }
+
+    @Test
+    fun codexResetCreditsWithoutACountAreNotText() {
+        val credits = t3Snapshot(
+            """
+            {"version":3,"generatedAt":"2026-12-30T01:00:00Z","providers":{
+              "openai":{"updatedAt":"2026-12-30T01:00:00Z","metrics":[
+                {"id":"reset_credits","label":"Reset credits","shortLabel":"R"}]}}}
+            """,
+        ).providers.getValue(UsageProvider.OPENAI).metrics.single()
+
+        assertFalse(credits.isTextOnly)
+        assertEquals("—", credits.displayValue)
+    }
+
+    @Test
+    fun claudeExtraUsageStillLeadsWithItsPercentage() {
+        val extra = t3Snapshot(
+            """
+            {"version":3,"generatedAt":"2026-12-30T01:00:00Z","providers":{
+              "claude":{"updatedAt":"2026-12-30T01:00:00Z","metrics":[
+                {"id":"extra_usage","label":"Extra usage (monthly credits)","shortLabel":"Ex",
+                 "percentUsed":25,"valueText":"$5.00 / $20.00"}]}}}
+            """,
+        ).providers.getValue(UsageProvider.CLAUDE).metrics.single()
+
+        assertEquals("25%", extra.displayValue(UsageFillMode.FILL))
+        assertEquals("75%", extra.displayValue(UsageFillMode.DRAIN))
+        assertEquals("$5.00 / $20.00", extra.detail)
+        assertFalse(extra.isTextOnly)
+    }
+
+    private fun venice(otherMetrics: String): ProviderUsageState = t3Snapshot(
+        """
+        {"version": 3, "generatedAt": "2026-12-30T01:00:00Z", "providers": {
+          "venice": {"updatedAt": "2026-12-30T01:00:00Z", "metrics": [
+            {"id": "balance", "label": "Balance", "shortLabel": "Left", "valueText": "$225.08"},
+            $otherMetrics]}}}
+        """,
+    ).providers.getValue(UsageProvider.VENICE)
 
     private fun t3Snapshot(raw: String) =
         json.decodeFromString<UsageSnapshotDocument>(raw.trimIndent()).toAppUsageSnapshot(
