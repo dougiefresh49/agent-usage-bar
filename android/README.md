@@ -4,18 +4,21 @@ Kotlin/Jetpack Compose port of Agent Usage Bar with home-screen widgets.
 
 ## What you get
 
-- One-page usage overview (Claude / Codex / Cursor / ElevenLabs)
+- One-page usage overview (Claude / Codex / Grok Build / Antigravity /
+  ElevenLabs). Grok Build and Antigravity show how long ago T3 Code on the Mac
+  checked their numbers
 - Settings for pairing, polling, widget provider, primary/secondary stats,
   appearance, and notification thresholds
 - Five home-screen widgets:
-  - **Usage Grid (4 × 3)**: four-provider grid with size-aware charts
+  - **Usage Grid (4 × 3)**: grid of every provider with size-aware charts
   - **Usage Dashboard (4 × 4)**: grid plus Settings and Refresh actions when space allows
   - **Usage Row (4 × 1)**: starts with provider charts arranged left to right
   - **Usage Column (1 × 3)**: starts with provider charts arranged top to bottom
   - **Provider Usage** (≈2 × 2): focused detail for the provider chosen in Settings
 - Every overview widget is fully resizable. It automatically switches between a
-  row, a column, and a 2 × 2 grid, scales each orbit to fill its cell, and hides
-  secondary values or dashboard actions when the resized footprint is too small.
+  row, a column, and a grid of two or three columns (whichever fits bigger
+  charts), scales each orbit to fill its cell, and hides secondary values or
+  dashboard actions when the resized footprint is too small.
   This includes intermediate launcher sizes such as 2 × 3 and 2 × 4 without
   requiring separate picker entries.
 - Pairing with the Mac over the tailnet. The phone displays the Mac's usage
@@ -119,7 +122,7 @@ expires after 10 minutes. There is no cloud sync server.
 | **Widgets need an installed app** | Widgets are registered by the APK. No Play Store listing is required; sideload is enough. |
 | **Widget update cadence** | `updatePeriodMillis` cannot reliably fire faster than ~30 minutes. The open app pulls the Mac snapshot every **60 seconds**. WorkManager runs every **15 minutes** (Android’s minimum for periodic work) for widgets and background updates. Opening the app refreshes immediately. |
 | **Battery optimizations** | Aggressive OEMs can delay WorkManager. On Pixel this is usually fine; if widgets go stale, disable battery restriction for the app under **Settings → Apps → Agent Usage Bar → Battery**. |
-| **No provider credentials on the phone** | Claude / OpenAI / Cursor / ElevenLabs logins live on the Mac. A one-time upgrade wipe deletes any tokens previously stored in `agent_usage_bar_secure`. |
+| **No provider credentials on the phone** | Claude / OpenAI / ElevenLabs logins live on the Mac, and Grok Build and Antigravity usage comes from T3 Code there. A one-time upgrade wipe deletes any tokens previously stored in `agent_usage_bar_secure`. |
 | **Mac unreachable** | If the Mac is asleep or off the tailnet, the last snapshot stays on screen and the footer reads `Mac unreachable` / `Mac unreachable since …`. The reset-credit button is disabled until a pull succeeds. |
 | **Cross-device pairing** | The Mac and phone perform P-256 ECDH, confirm a matching code, and transfer settings with AES-GCM. Snapshot and redeem traffic uses the same pairing keys over the tailnet. |
 | **Device removal** | The Mac keeps a device ledger. Removing a phone stops snapshot pulls and queues a wipe that forgets that Mac and drops its cached snapshot. |

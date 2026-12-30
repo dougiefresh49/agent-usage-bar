@@ -33,7 +33,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -47,13 +49,13 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.agentusagebar.android.data.model.UsageMetricPreferences
 import com.agentusagebar.android.data.model.UsageProvider
+import com.agentusagebar.android.data.model.visibleProviders
 import com.agentusagebar.android.ui.components.ProviderDetailSection
 import com.agentusagebar.android.ui.components.ProviderOverviewGrid
+import com.agentusagebar.android.ui.components.checkedAge
 import com.agentusagebar.android.ui.components.formatUpdated
 import com.agentusagebar.android.ui.settings.SettingsScreen
 import com.agentusagebar.android.widget.formatClaudePlanRow
-import com.agentusagebar.android.widget.formatCursorPlanRow
-import com.agentusagebar.android.widget.formatCursorSpendRow
 import kotlinx.coroutines.delay
 
 @Composable
@@ -101,7 +103,9 @@ private fun HomeScreen(
 ) {
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val appSettings by viewModel.settings.collectAsStateWithLifecycle()
-    val selected by viewModel.selectedProvider.collectAsStateWithLifecycle()
+    val chosen by viewModel.selectedProvider.collectAsStateWithLifecycle()
+    // A provider the Mac stops sending has no card to select, so its details close too.
+    val selected = chosen.takeIf { it in visibleProviders(snapshot.providers) } ?: UsageProvider.CLAUDE
     val refreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val trustedDevices by viewModel.trustedDevices.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -118,16 +122,21 @@ private fun HomeScreen(
         }
     }
 
+    // Ticks with the pull loop, so ages and passed resets redraw even when no pull gets through.
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
+                nowMs = System.currentTimeMillis()
                 viewModel.refresh()
                 delay(60_000)
             }
         }
     }
 
-    val selectedState = snapshot.providers[selected]
+    val providers = snapshot.providers.mapValues { (_, state) -> state.asOf(nowMs) }
+    val selectedState = providers[selected]
     val paired = trustedDevices.isNotEmpty()
 
     Scaffold(
@@ -165,7 +174,7 @@ private fun HomeScreen(
             )
 
             ProviderOverviewGrid(
-                providers = snapshot.providers,
+                providers = providers,
                 selected = selected,
                 onSelect = viewModel::selectProvider,
                 columns = appSettings.textSize.overviewColumns,
@@ -173,6 +182,7 @@ private fun HomeScreen(
                 primaryMetric = appSettings.primaryMetric,
                 secondaryMetric = appSettings.secondaryMetric,
                 fillMode = appSettings.fillMode,
+                nowMs = nowMs,
             )
 
             HorizontalDivider()
@@ -186,18 +196,20 @@ private fun HomeScreen(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
-                    onClick = {
-                        val uri = Uri.parse(selected.usagePageUrl)
-                        runCatching {
-                            CustomTabsIntent.Builder().build()
-                                .launchUrl(context, uri)
-                        }.onFailure {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                        }
-                    },
-                ) {
-                    Text("Details")
+                selected.usagePageUrl?.let { url ->
+                    TextButton(
+                        onClick = {
+                            val uri = Uri.parse(url)
+                            runCatching {
+                                CustomTabsIntent.Builder().build()
+                                    .launchUrl(context, uri)
+                            }.onFailure {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            }
+                        },
+                    ) {
+                        Text("Details")
+                    }
                 }
             }
 
@@ -219,6 +231,14 @@ private fun HomeScreen(
                     )
                 }
 
+                selectedState.isUnknown -> {
+                    Text(
+                        text = selectedState.error ?: "Unknown",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+
                 selectedState.metrics.isEmpty() &&
                     selectedState.error == null &&
                     !snapshot.macUnreachable -> {
@@ -234,31 +254,6 @@ private fun HomeScreen(
                     val defaults = UsageMetricPreferences.defaults(selected)
 
                     when (selected) {
-                        UsageProvider.CURSOR -> {
-                            val planInfo = snapshot.cursorPlanInfo?.planInfo
-                            val renewsAt = planInfo?.billingCycleEnd?.toDoubleOrNull()?.toLong()
-                            formatCursorPlanRow(
-                                planName = planInfo?.planName,
-                                price = planInfo?.price,
-                                renewsAtEpochMs = renewsAt,
-                            )?.let { line ->
-                                Text(
-                                    text = line,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            formatCursorSpendRow(
-                                usedAmountCents = planInfo?.usedAmountCents,
-                                includedAmountCents = planInfo?.includedAmountCents,
-                            )?.let { line ->
-                                Text(
-                                    text = line,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
                         UsageProvider.CLAUDE -> {
                             formatClaudePlanRow(
                                 planLabel = snapshot.claudeProfile?.planLabel,
@@ -282,11 +277,20 @@ private fun HomeScreen(
                                 )
                             }
                         }
-                        else -> Unit
+                        UsageProvider.GROK, UsageProvider.ANTIGRAVITY -> {
+                            checkedAge(selectedState, nowMs)?.let { age ->
+                                Text(
+                                    text = "Checked $age by T3 Code",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        UsageProvider.ELEVENLABS -> Unit
                     }
 
                     ProviderDetailSection(
-                        metrics = selectedState?.metrics.orEmpty(),
+                        metrics = selectedState.metrics,
                         style = appSettings.detailStyle,
                         provider = selected,
                         primaryMetric = if (usesPreferredStats) {
@@ -350,10 +354,15 @@ private fun HomeScreen(
                 }
             }
 
-            selectedState?.error?.let { error ->
+            // The unknown state above already shows its own text.
+            selectedState?.takeIf { !it.isUnknown }?.error?.let { error ->
                 Text(
                     text = error,
-                    color = MaterialTheme.colorScheme.error,
+                    color = if (selected.readsFromT3Code) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

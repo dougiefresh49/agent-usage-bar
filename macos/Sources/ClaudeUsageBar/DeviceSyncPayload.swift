@@ -21,47 +21,45 @@ struct DeviceSyncNotifications: Codable, Equatable {
     let claudeFable: Int
     let openAIWeekly: Int
     let openAIResetCredits: Int
-    let cursorAPI: Int
-    let cursorAuto: Int
-    let cursorCredit: Int
+    let grokWeekly: Int
+    let antigravityGeminiSession: Int
+    let antigravityGeminiWeekly: Int
+    let antigravityClaudeGPTSession: Int
+    let antigravityClaudeGPTWeekly: Int
+    // Phone apps from before Cursor was removed reject alerts that lack these keys.
+    private(set) var cursorAPI = 0
+    private(set) var cursorAuto = 0
+    private(set) var cursorCredit = 0
 }
 
 struct DeviceSyncConnections: Codable, Equatable {
     let openAISessionToken: String?
-    let cursorSessionToken: String?
     let elevenLabsAPIKey: String?
     let codexAccessToken: String?
     let codexAccountId: String?
-    let cursorAccessToken: String?
 
     init(
         openAISessionToken: String? = nil,
-        cursorSessionToken: String? = nil,
         elevenLabsAPIKey: String? = nil,
         codexAccessToken: String? = nil,
-        codexAccountId: String? = nil,
-        cursorAccessToken: String? = nil
+        codexAccountId: String? = nil
     ) {
         self.openAISessionToken = openAISessionToken
-        self.cursorSessionToken = cursorSessionToken
         self.elevenLabsAPIKey = elevenLabsAPIKey
         self.codexAccessToken = codexAccessToken
         self.codexAccountId = codexAccountId
-        self.cursorAccessToken = cursorAccessToken
     }
 
     var hasV2Fields: Bool {
-        codexAccessToken != nil || codexAccountId != nil || cursorAccessToken != nil
+        codexAccessToken != nil || codexAccountId != nil
     }
 
     var count: Int {
         [
             openAISessionToken,
-            cursorSessionToken,
             elevenLabsAPIKey,
             codexAccessToken,
-            codexAccountId,
-            cursorAccessToken
+            codexAccountId
         ]
         .compactMap { $0 }
         .count

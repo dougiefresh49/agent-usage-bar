@@ -24,7 +24,6 @@ data class TrustedDesktopDevice(
     val lastSettingsSyncAtEpochMs: Long? = null,
     val revokedAtEpochMs: Long? = null,
     val openAITokenHash: String? = null,
-    val cursorTokenHash: String? = null,
     val elevenLabsKeyHash: String? = null,
 )
 
@@ -51,7 +50,6 @@ class TrustedDeviceStore(context: Context) {
         val previous = current.firstOrNull { it.desktopID == device.desktopID }
         val merged = device.copy(
             openAITokenHash = device.openAITokenHash ?: previous?.openAITokenHash,
-            cursorTokenHash = device.cursorTokenHash ?: previous?.cursorTokenHash,
             elevenLabsKeyHash = device.elevenLabsKeyHash ?: previous?.elevenLabsKeyHash,
         )
         val devices = current.filterNot { it.desktopID == device.desktopID } + merged

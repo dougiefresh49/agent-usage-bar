@@ -60,8 +60,8 @@ final class UsageSnapshotStoreTests: XCTestCase {
 
     func testNewStoreLoadsExistingSnapshotFromDisk() throws {
         let first = UsageSnapshotStore(directory: directory)
-        first.update(provider: "cursor", metrics: [
-            UsageSnapshotMetric(id: "models", label: "First-party models", percentUsed: 10, resetsAt: nil)
+        first.update(provider: "elevenlabs", metrics: [
+            UsageSnapshotMetric(id: "credits", label: "Credits used", percentUsed: 10, resetsAt: nil)
         ])
 
         let second = UsageSnapshotStore(directory: directory)
@@ -70,7 +70,7 @@ final class UsageSnapshotStoreTests: XCTestCase {
         ])
 
         let snapshot = try readSnapshot(second)
-        XCTAssertEqual(Set(snapshot.providers.keys), ["claude", "cursor"])
+        XCTAssertEqual(Set(snapshot.providers.keys), ["claude", "elevenlabs"])
     }
 
     func testClaudeMetricsSkipAbsentOptionalBuckets() {

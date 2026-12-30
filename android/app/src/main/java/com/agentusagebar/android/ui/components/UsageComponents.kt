@@ -7,10 +7,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +47,7 @@ import com.agentusagebar.android.data.model.ProviderUsageState
 import com.agentusagebar.android.data.model.UsageMetric
 import com.agentusagebar.android.data.model.UsageMetricPreferences
 import com.agentusagebar.android.data.model.UsageProvider
+import com.agentusagebar.android.data.model.visibleProviders
 import com.agentusagebar.android.data.model.UsageTextSize
 import com.agentusagebar.android.ui.theme.usageColor
 import java.util.concurrent.TimeUnit
@@ -60,12 +64,14 @@ fun ProviderOverviewGrid(
     primaryMetric: String = "",
     secondaryMetric: String = "",
     fillMode: UsageFillMode = UsageFillMode.DRAIN,
+    nowMs: Long = System.currentTimeMillis(),
 ) {
-    val entries = UsageProvider.entries
+    val entries = visibleProviders(providers)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         entries.chunked(columns.coerceAtLeast(2)).forEach { rowProviders ->
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                // Cards in a row share the tallest card's height, so an age line never clips.
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 rowProviders.forEach { provider ->
@@ -77,7 +83,8 @@ fun ProviderOverviewGrid(
                         primaryMetric = if (provider == preferredProvider) primaryMetric else "",
                         secondaryMetric = if (provider == preferredProvider) secondaryMetric else "",
                         fillMode = fillMode,
-                        modifier = Modifier.weight(1f),
+                        nowMs = nowMs,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
                 repeat(columns - rowProviders.size) {
@@ -96,6 +103,7 @@ private fun ProviderSummaryCard(
     primaryMetric: String,
     secondaryMetric: String,
     fillMode: UsageFillMode = UsageFillMode.DRAIN,
+    nowMs: Long = System.currentTimeMillis(),
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(12.dp)
@@ -117,7 +125,7 @@ private fun ProviderSummaryCard(
             .border(1.dp, borderColor, shape)
             .clickable(onClick = onClick)
             .padding(10.dp)
-            .height(96.dp),
+            .heightIn(min = 96.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
@@ -129,13 +137,26 @@ private fun ProviderSummaryCard(
         )
         when {
             !state.isConfigured -> StatusChip("Connect")
-            state.metrics.all { it.percentUsed == null && it.countValue == null } && state.error != null ->
+            state.isUnknown -> StatusChip("Unknown")
+            state.metrics.none(UsageMetric::hasSomethingToShow) && state.error != null ->
                 StatusChip("Check account", error = true)
-            state.metrics.all { it.percentUsed == null && it.countValue == null } -> StatusChip("Loading…")
+            state.metrics.none(UsageMetric::hasSomethingToShow) -> StatusChip("Loading…")
             else -> summaryMetrics.take(2).forEach { MiniMetricRow(it, fillMode = fillMode) }
+        }
+        checkedAge(state, nowMs)?.let { age ->
+            Text(
+                text = "Checked $age",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
+
+private fun UsageMetric.hasSomethingToShow(): Boolean =
+    percentUsed != null || countValue != null || hasReset
 
 @Composable
 private fun StatusChip(text: String, error: Boolean = false) {
@@ -167,16 +188,13 @@ private fun MiniMetricRow(
     val compact = when (metric.id) {
         UsageMetricPreferences.CLAUDE_FIVE_HOUR -> "5h"
         UsageMetricPreferences.CLAUDE_SEVEN_DAY -> "7d"
-        UsageMetricPreferences.CURSOR_MODELS -> "Models"
-        UsageMetricPreferences.CURSOR_API -> "API"
-        UsageMetricPreferences.CURSOR_GROK_BOT -> "Grok"
         UsageMetricPreferences.OPENAI_PRIMARY -> compactWindowLabel(metric.resetIntervalMs) ?: "Pri"
         UsageMetricPreferences.OPENAI_SECONDARY -> compactWindowLabel(metric.resetIntervalMs) ?: "Sec"
         UsageMetricPreferences.OPENAI_RESET_CREDITS -> "Reset"
         UsageMetricPreferences.ELEVENLABS_CREDITS ->
             if (fillMode == UsageFillMode.DRAIN) "Credits" else "Used"
         UsageMetricPreferences.ELEVENLABS_REMAINING -> "Left"
-        else -> metric.label.take(6)
+        else -> UsageMetricPreferences.t3CodeShortLabel(metric.id) ?: metric.label.take(6)
     }
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(modifier = Modifier.fillMaxWidth()) {
@@ -228,7 +246,12 @@ fun ProviderDetailSection(
                 available = metrics,
             )
             val ringMetrics = pair.filter { it.percentUsed != null }.take(2)
-            val legendMetrics = orbitLegendMetrics(pair.ifEmpty { ordered })
+            // With no ring to sit beside, every metric falls through to a row below.
+            val legendMetrics = if (ringMetrics.isEmpty()) {
+                emptyList()
+            } else {
+                orbitLegendMetrics(pair.filterNot { it.hasReset })
+            }
             if (ringMetrics.isNotEmpty()) {
                 OrbitUsageBlock(
                     ringMetrics = ringMetrics,
@@ -455,11 +478,14 @@ fun UsageMetricRow(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                 }
-                Text(
-                    text = metric.displayValue(fillMode),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontFamily = FontFamily.Monospace,
-                )
+                // The detail line below already says the window reset.
+                if (!metric.hasReset) {
+                    Text(
+                        text = metric.displayValue(fillMode),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
             }
         }
         metric.detail?.let {
@@ -566,10 +592,20 @@ fun compactRemainingTime(
     return "${totalMinutes}m"
 }
 
-fun formatUpdated(epochMs: Long?): String {
+/**
+ * How long ago T3 Code checked this provider's number, or null when that isn't known. The Mac
+ * and phone clocks can disagree, so a time slightly ahead of [nowMs] counts as just now.
+ */
+fun checkedAge(state: ProviderUsageState, nowMs: Long = System.currentTimeMillis()): String? {
+    if (!state.provider.readsFromT3Code || state.metrics.isEmpty()) return null
+    val checkedAt = state.updatedAtEpochMs ?: return null
+    return formatUpdated(minOf(checkedAt, nowMs - 1), nowMs)
+}
+
+fun formatUpdated(epochMs: Long?, nowMs: Long = System.currentTimeMillis()): String {
     if (epochMs == null || epochMs == 0L) return "Never"
-    val relative = relativeTime(epochMs)
-    return if (epochMs <= System.currentTimeMillis()) {
+    val relative = relativeTime(epochMs, nowMs)
+    return if (epochMs <= nowMs) {
         // relativeTime already ends with "ago" for past times
         if (relative.endsWith("ago")) relative else "$relative ago"
     } else {

@@ -23,6 +23,10 @@ struct AgentUsageBarApp: App {
     @AppStorage(UsagePresentationDefaults.detailStyleKey)
     private var detailStyleRaw = UsagePresentationDefaults.detailStyle.rawValue
 
+    init() {
+        UsagePresentationDefaults.removeRetiredProvider()
+    }
+
     var body: some Scene {
         MenuBarExtra {
             PopoverView(
@@ -176,7 +180,7 @@ struct AgentUsageBarApp: App {
         switch menuBarProvider {
         case .claude: return service.isAuthenticated
         case .openAI: return connectedService.isOpenAIConfigured
-        case .cursor: return connectedService.isCursorConfigured
+        case .grok, .antigravity: return connectedService.hasSource(for: menuBarProvider)
         case .elevenLabs: return connectedService.isElevenLabsConfigured
         }
     }

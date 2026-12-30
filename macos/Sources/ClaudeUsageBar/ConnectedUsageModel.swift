@@ -1,52 +1,5 @@
 import Foundation
 
-struct CursorUsageResponse: Codable, Equatable {
-    let billingCycleStart: String?
-    let billingCycleEnd: String?
-    let planUsage: CursorPlanUsage?
-    let spendLimitUsage: CursorSpendLimitUsage?
-    let displayMessage: String?
-    let autoModelSelectedDisplayMessage: String?
-    let namedModelSelectedDisplayMessage: String?
-
-    var billingCycleEndDate: Date? {
-        Self.millisecondDate(from: billingCycleEnd)
-    }
-
-    private static func millisecondDate(from value: String?) -> Date? {
-        guard let value, let milliseconds = Double(value) else { return nil }
-        return Date(timeIntervalSince1970: milliseconds / 1_000)
-    }
-}
-
-struct CursorPlanUsage: Codable, Equatable {
-    let totalSpend: Double?
-    let includedSpend: Double?
-    let bonusSpend: Double?
-    let limit: Double?
-    let remainingBonus: Bool?
-    let bonusTooltip: String?
-    let autoPercentUsed: Double?
-    let apiPercentUsed: Double?
-    let totalPercentUsed: Double?
-}
-
-struct CursorSpendLimitUsage: Codable, Equatable {
-    let individualLimit: Double?
-    let individualRemaining: Double?
-    let limitType: String?
-
-    var spent: Double? {
-        guard let limit = individualLimit, let remaining = individualRemaining else { return nil }
-        return max(0, limit - remaining)
-    }
-
-    var utilization: Double? {
-        guard let limit = individualLimit, limit > 0, let spent else { return nil }
-        return min(max(spent / limit * 100, 0), 100)
-    }
-}
-
 struct OpenAIUsageResponse: Codable, Equatable {
     let accountId: String?
     let email: String?
@@ -270,11 +223,5 @@ struct ElevenLabsSubscriptionResponse: Codable, Equatable {
         case voiceLimit = "voice_limit"
         case professionalVoiceSlotsUsedInWorkspace = "professional_voice_slots_used_in_workspace"
         case professionalVoiceLimit = "professional_voice_limit"
-    }
-}
-
-enum UsageMoney {
-    static func minorUnits(_ value: Double) -> String {
-        ExtraUsage.formatUSD(value / 100)
     }
 }

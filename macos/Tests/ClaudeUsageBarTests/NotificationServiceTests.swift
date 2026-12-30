@@ -38,8 +38,8 @@ final class NotificationServiceTests: XCTestCase {
             threshold: 80,
             previous: 85,
             current: 88,
-            provider: "Cursor",
-            window: "API"
+            provider: "Antigravity",
+            window: "Gemini (5 hour)"
         )
         XCTAssertNil(alert)
     }

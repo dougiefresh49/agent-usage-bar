@@ -56,6 +56,7 @@ import com.agentusagebar.android.data.model.DetailVisualizationStyle
 import com.agentusagebar.android.data.model.UsageFillMode
 import com.agentusagebar.android.data.model.UsageMetricPreferences
 import com.agentusagebar.android.data.model.UsageProvider
+import com.agentusagebar.android.data.model.visibleProviders
 import com.agentusagebar.android.data.model.UsageTextSize
 import com.agentusagebar.android.data.sync.TrustedDesktopDevice
 import com.agentusagebar.android.ui.usage.DeviceActionPhase
@@ -105,7 +106,9 @@ fun SettingsScreen(
 
     val claudeConnected = snapshot.providers[UsageProvider.CLAUDE]?.isConfigured == true
     val openAIConnected = snapshot.providers[UsageProvider.OPENAI]?.isConfigured == true
-    val cursorConnected = snapshot.providers[UsageProvider.CURSOR]?.isConfigured == true
+    val grokConnected = snapshot.providers[UsageProvider.GROK]?.isConfigured == true
+    val antigravityConnected =
+        snapshot.providers[UsageProvider.ANTIGRAVITY]?.isConfigured == true
     val elevenConnected = snapshot.providers[UsageProvider.ELEVENLABS]?.isConfigured == true
     val metricOptions = UsageMetricPreferences.options(
         provider = settings.widgetProvider,
@@ -272,7 +275,7 @@ fun SettingsScreen(
                         HorizontalDivider()
                         Text("Usage Text Size", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Large / Comfortable use a 2-column overview so all four providers stay readable.",
+                            "Large / Comfortable use a 2-column overview so every provider stays readable.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -293,8 +296,13 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            UsageProvider.entries.forEach { provider ->
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            UsageProvider.entries.filter {
+                                it in visibleProviders(snapshot.providers) || it == settings.widgetProvider
+                            }.forEach { provider ->
                                 FilterChip(
                                     selected = settings.widgetProvider == provider,
                                     onClick = { viewModel.setWidgetProvider(provider) },
@@ -318,21 +326,23 @@ fun SettingsScreen(
                             }
                         }
 
-                        HorizontalDivider()
-                        Text("Secondary Stat", style = MaterialTheme.typography.titleMedium)
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            metricOptions
-                                .filter { it.id != selectedPrimaryMetric }
-                                .forEach { metric ->
-                                    FilterChip(
-                                        selected = selectedSecondaryMetric == metric.id,
-                                        onClick = { viewModel.setSecondaryMetric(metric.id) },
-                                        label = { Text(metric.label) },
-                                    )
-                                }
+                        if (metricOptions.size > 1) {
+                            HorizontalDivider()
+                            Text("Secondary Stat", style = MaterialTheme.typography.titleMedium)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                metricOptions
+                                    .filter { it.id != selectedPrimaryMetric }
+                                    .forEach { metric ->
+                                        FilterChip(
+                                            selected = selectedSecondaryMetric == metric.id,
+                                            onClick = { viewModel.setSecondaryMetric(metric.id) },
+                                            label = { Text(metric.label) },
+                                        )
+                                    }
+                            }
                         }
                         Text(
                             "These stats drive the preferred provider’s overview card, detail chart orbits, and widget rings.",
@@ -400,7 +410,10 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
 
-                        if (!claudeConnected && !openAIConnected && !cursorConnected && !elevenConnected) {
+                        if (
+                            !claudeConnected && !openAIConnected && !grokConnected &&
+                            !antigravityConnected && !elevenConnected
+                        ) {
                             Text(
                                 "Pair with your Mac and wait for a snapshot. Thresholds show up once a provider is configured there.",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -442,23 +455,40 @@ fun SettingsScreen(
                             )
                         }
 
-                        if (cursorConnected) {
+                        if (grokConnected) {
                             if (claudeConnected || openAIConnected) HorizontalDivider()
-                            Text("Cursor", style = MaterialTheme.typography.titleMedium)
+                            Text("Grok Build", style = MaterialTheme.typography.titleMedium)
                             ThresholdSlider(
-                                "API usage",
-                                settings.cursorAPIThreshold,
-                                viewModel::setCursorAPIThreshold,
+                                "Weekly limit",
+                                settings.grokWeeklyThreshold,
+                                viewModel::setGrokWeeklyThreshold,
+                            )
+                        }
+
+                        if (antigravityConnected) {
+                            if (claudeConnected || openAIConnected || grokConnected) {
+                                HorizontalDivider()
+                            }
+                            Text("Antigravity", style = MaterialTheme.typography.titleMedium)
+                            ThresholdSlider(
+                                "Gemini (5 hour)",
+                                settings.antigravityGeminiSessionThreshold,
+                                viewModel::setAntigravityGeminiSessionThreshold,
                             )
                             ThresholdSlider(
-                                "Auto usage",
-                                settings.cursorAutoThreshold,
-                                viewModel::setCursorAutoThreshold,
+                                "Gemini (7 day)",
+                                settings.antigravityGeminiWeeklyThreshold,
+                                viewModel::setAntigravityGeminiWeeklyThreshold,
                             )
                             ThresholdSlider(
-                                "Credit",
-                                settings.cursorCreditThreshold,
-                                viewModel::setCursorCreditThreshold,
+                                "Claude and GPT (5 hour)",
+                                settings.antigravityClaudeGPTSessionThreshold,
+                                viewModel::setAntigravityClaudeGPTSessionThreshold,
+                            )
+                            ThresholdSlider(
+                                "Claude and GPT (7 day)",
+                                settings.antigravityClaudeGPTWeeklyThreshold,
+                                viewModel::setAntigravityClaudeGPTWeeklyThreshold,
                             )
                         }
                     }

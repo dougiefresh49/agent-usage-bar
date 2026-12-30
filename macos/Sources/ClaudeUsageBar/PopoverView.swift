@@ -15,11 +15,21 @@ struct PopoverView: View {
     private var fillModeRaw = UsagePresentationDefaults.fillMode.rawValue
     @State private var selectedProvider: UsageProvider = .claude
     @State private var detailContentHeight: CGFloat = 0
+    @State private var overviewHeight: CGFloat = 0
     /// Presented from the popover root so an outside click that dismisses the
     /// MenuBarExtra cannot leave a pending confirm dialog for the next open.
     @State private var isConfirmingReset = false
 
+    private static let maxHeight: CGFloat = 720
     private static let maxDetailHeight: CGFloat = 460
+    /// Title, divider, footer, spacing and padding at the largest text size.
+    private static let chromeHeight: CGFloat = 165
+
+    /// The details scroll in whatever the provider cards leave, so the title and footer always fit.
+    private var detailHeight: CGFloat {
+        let available = Self.maxHeight - Self.chromeHeight - overviewHeight
+        return min(max(detailContentHeight, 1), Self.maxDetailHeight, max(available, 160))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -48,6 +58,15 @@ struct PopoverView: View {
                     selectedProvider: $selectedProvider,
                     textSize: usageTextSize
                 )
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.preference(
+                            key: OverviewHeightKey.self,
+                            value: proxy.size.height
+                        )
+                    }
+                )
+                .onPreferenceChange(OverviewHeightKey.self) { overviewHeight = $0 }
 
                 Divider()
 
@@ -66,11 +85,19 @@ struct PopoverView: View {
                                     ),
                                 isConfirmingReset: $isConfirmingReset
                             )
-                        case .cursor:
-                            CursorUsageView(
-                                service: connectedService,
+                        case .grok:
+                            T3CodeUsageView(
+                                source: .grok,
+                                usage: connectedService.t3CodeUsage[.grok],
                                 style: detailStyle,
-                                metrics: presentationMetrics(for: .cursor)
+                                metrics: presentationMetrics(for: .grok)
+                            )
+                        case .antigravity:
+                            T3CodeUsageView(
+                                source: .antigravity,
+                                usage: connectedService.t3CodeUsage[.antigravity],
+                                style: detailStyle,
+                                metrics: presentationMetrics(for: .antigravity)
                             )
                         case .elevenLabs:
                             ElevenLabsUsageView(
@@ -95,14 +122,14 @@ struct PopoverView: View {
                 // MenuBarExtra's window measures content at its minimum size, and a
                 // ScrollView's minimum height is 0 — an explicit height keeps it from
                 // collapsing while still scrolling once content exceeds the cap.
-                .frame(height: min(max(detailContentHeight, 1), Self.maxDetailHeight))
+                .frame(height: detailHeight)
 
                 footer
             }
         }
         .padding()
         .frame(width: 390)
-        .frame(maxHeight: 720)
+        .frame(maxHeight: Self.maxHeight)
         .environment(\.usageTextSize, usageTextSize)
         .environment(\.usageFillMode, usageFillMode)
         .dynamicTypeSize(usageTextSize.dynamicTypeSize)
@@ -112,14 +139,22 @@ struct PopoverView: View {
             // are all >= 5 minutes, so this also sits above the app's 2-minute refresh
             // throttle (RefreshRequestListener).
             Task {
-                await service.refreshIfStale(olderThan: service.effectivePollingInterval)
-                await connectedService.refreshIfStale(
+                async let claude: Void = service.refreshIfStale(
+                    olderThan: service.effectivePollingInterval
+                )
+                async let connected: Void = connectedService.refreshIfStale(
                     olderThan: connectedService.effectivePollingInterval
                 )
+                _ = await (claude, connected)
             }
         }
         .onChange(of: connectedService.isElevenLabsConfigured) { _, isConfigured in
             if !isConfigured && selectedProvider == .elevenLabs {
+                selectedProvider = .claude
+            }
+        }
+        .onChange(of: connectedService.t3CodeUsage) {
+            if !connectedService.hasSource(for: selectedProvider) {
                 selectedProvider = .claude
             }
         }
@@ -260,7 +295,6 @@ struct PopoverView: View {
         [
             service.lastUpdated,
             connectedService.openAILastUpdated,
-            connectedService.cursorLastUpdated,
             connectedService.elevenLabsLastUpdated
         ]
         .compactMap { $0 }
@@ -316,11 +350,20 @@ private struct DetailContentHeightKey: PreferenceKey {
     }
 }
 
+private struct OverviewHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 private struct ProviderSummary {
     let provider: UsageProvider
     let isConfigured: Bool
     let metrics: [UsagePresentationMetric]
     let error: String?
+    /// Set for the providers read from T3 Code; nil for the ones this app fetches itself.
+    var t3CodeUsage: T3CodeUsage?
 }
 
 private struct ProviderOverview: View {
@@ -363,14 +406,18 @@ private struct ProviderOverview: View {
                 isConfigured: connectedService.isOpenAIConfigured,
                 metrics: summaryMetrics(for: .openAI),
                 error: connectedService.openAIError
-            ),
-            ProviderSummary(
-                provider: .cursor,
-                isConfigured: connectedService.isCursorConfigured,
-                metrics: summaryMetrics(for: .cursor),
-                error: connectedService.cursorError
             )
         ]
+        values += T3CodeProvider.allCases.compactMap { source in
+            guard let usage = connectedService.t3CodeUsage[source] else { return nil }
+            return ProviderSummary(
+                provider: source.provider,
+                isConfigured: true,
+                metrics: summaryMetrics(for: source.provider),
+                error: nil,
+                t3CodeUsage: usage
+            )
+        }
         if connectedService.isElevenLabsConfigured {
             values.append(
                 ProviderSummary(
@@ -385,7 +432,7 @@ private struct ProviderOverview: View {
     }
 
     private var overviewColumnCount: Int {
-        if textSize == .large || summaries.count == 4 {
+        if textSize == .large || summaries.count == 2 || summaries.count == 4 {
             return 2
         }
         return textSize.overviewColumnCount
@@ -428,17 +475,31 @@ private struct ProviderSummaryCard: View {
                 if !summary.isConfigured {
                     statusLabel("Connect", color: .secondary)
                 } else if summary.metrics.allSatisfy({ !$0.hasDisplayValue }) {
-                    if summary.error != nil {
+                    if case .unknown? = summary.t3CodeUsage {
+                        statusLabel("Unknown", color: .secondary)
+                    } else if summary.metrics.contains(where: { $0.note != nil }) {
+                        statusLabel("Window reset", color: .secondary)
+                    } else if summary.error != nil {
                         statusLabel("Check account", color: .red)
                     } else {
                         statusLabel("Loading…", color: .secondary)
                     }
                 } else {
-                    CompactMetricCapsule(metrics: summary.metrics)
+                    OverviewMetricRows(metrics: summary.metrics)
+                }
+
+                if case .known(let checkedAt, _)? = summary.t3CodeUsage {
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        Text(UsageDetailRows.t3CodeAge(checkedAt: checkedAt, now: context.date))
+                            .usageFont(.supporting)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
             }
             .padding(8)
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 72, maxHeight: .infinity, alignment: .topLeading)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(isSelected ? Color.accentColor.opacity(0.11) : Color.primary.opacity(0.045))
@@ -463,7 +524,7 @@ private struct ProviderSummaryCard: View {
                 .fill(color)
                 .frame(width: 5, height: 5)
             Text(text)
-                .usageFont(.overviewMetric)
+                .usageFont(.overviewLabel)
                 .foregroundStyle(color)
                 .lineLimit(1)
         }
@@ -480,77 +541,56 @@ private struct ProviderSummaryCard: View {
     }
 }
 
-private struct CompactMetricCapsule: View {
+/// One full-width row per window. Side by side in a 100-point card, the numbers and bars were
+/// too small to read and longer values were cut off.
+private struct OverviewMetricRows: View {
     let metrics: [UsagePresentationMetric]
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(normalizedMetrics.enumerated()), id: \.offset) { index, metric in
-                CompactMetricCell(metric: metric)
-                if index == 0 {
-                    Rectangle()
-                        .fill(Color.primary.opacity(0.12))
-                        .frame(width: 1, height: 22)
-                }
+        VStack(spacing: 7) {
+            ForEach(metrics.prefix(2)) { metric in
+                OverviewMetricRow(metric: metric)
             }
         }
-        .padding(.vertical, 5)
-        .frame(minHeight: 30)
-        .background(Color.primary.opacity(0.055), in: Capsule())
-        .overlay(
-            Capsule()
-                .stroke(Color.primary.opacity(0.10), lineWidth: 1)
-        )
-        .clipShape(Capsule())
-    }
-
-    private var normalizedMetrics: [UsagePresentationMetric?] {
-        let values = Array(metrics.prefix(2)).map(Optional.some)
-        return values + Array(repeating: nil, count: max(0, 2 - values.count))
     }
 }
 
-private struct CompactMetricCell: View {
-    let metric: UsagePresentationMetric?
+private struct OverviewMetricRow: View {
+    let metric: UsagePresentationMetric
     @Environment(\.usageFillMode) private var fillMode
+    private let barHeight: CGFloat = 5
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(compactText)
-                .usageFont(.overviewMetric)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .frame(maxWidth: .infinity, alignment: .center)
+        VStack(spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(metric.shortLabel(mode: fillMode))
+                    .usageFont(.overviewLabel)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Text(metric.compactValueText(mode: fillMode))
+                    .usageFont(.overviewMetric)
+                    .monospacedDigit()
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
 
-            if let usedProgress = metric?.normalizedProgress {
-                let drawn = metric?.displayedProgress(mode: fillMode) ?? usedProgress
+            // A count has no share to draw, so it gets no bar.
+            if let used = metric.normalizedProgress {
+                let drawn = metric.displayedProgress(mode: fillMode) ?? used
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
                         Capsule()
-                            .fill(Color.primary.opacity(0.10))
-                        Capsule()
-                            .fill(colorForPct(usedProgress))
-                            .frame(width: proxy.size.width * drawn)
+                            .fill(Color.primary.opacity(0.18))
+                        if drawn > 0 {
+                            Capsule()
+                                .fill(colorForPct(used))
+                                .frame(width: max(barHeight, proxy.size.width * drawn))
+                        }
                     }
                 }
-                .frame(height: 3)
-            } else {
-                Capsule()
-                    .stroke(
-                        Color.primary.opacity(0.16),
-                        style: StrokeStyle(lineWidth: 1, dash: [2, 2])
-                    )
-                    .frame(height: 3)
+                .frame(height: barHeight)
             }
         }
-        .padding(.horizontal, 5)
-        .frame(maxWidth: .infinity)
-    }
-
-    private var compactText: String {
-        guard let metric else { return "—" }
-        return "\(metric.shortLabel(mode: fillMode)) \(metric.compactValueText(mode: fillMode))"
     }
 }
 
@@ -654,6 +694,10 @@ private struct UsageMetricRow: View {
 
             if let restores = metric.restoresLine(now: now) {
                 Text(restores)
+                    .usageFont(.supporting)
+                    .foregroundStyle(.secondary)
+            } else if let note = metric.note {
+                Text(note)
                     .usageFont(.supporting)
                     .foregroundStyle(.secondary)
             } else if metric.showsLegacyResetLine, let resetDate = metric.resetDate {
@@ -779,7 +823,7 @@ private struct DetailMetricCapsule: View {
         HStack(spacing: 0) {
             ForEach(Array(normalizedMetrics.enumerated()), id: \.offset) { index, metric in
                 DetailMetricCapsuleCell(metric: metric)
-                if index == 0 {
+                if index < normalizedMetrics.count - 1 {
                     Rectangle()
                         .fill(Color.primary.opacity(0.14))
                         .frame(width: 1, height: 34)
@@ -798,8 +842,8 @@ private struct DetailMetricCapsule: View {
     }
 
     private var normalizedMetrics: [UsagePresentationMetric?] {
-        let values = Array(metrics.prefix(2)).map(Optional.some)
-        return values + Array(repeating: nil, count: max(0, 2 - values.count))
+        // One window fills the capsule; only an empty provider shows placeholders.
+        metrics.isEmpty ? [nil, nil] : Array(metrics.prefix(2))
     }
 }
 
@@ -813,17 +857,25 @@ private struct DetailMetricCapsuleCell: View {
         }
     }
 
+    private func headline(_ label: String, now: Date) -> some View {
+        HStack(spacing: 4) {
+            Text(label)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if let metric {
+                PaceGlyph(metric: metric, now: now)
+            }
+            Text(metric?.headlineText(mode: fillMode) ?? metric?.valueText ?? "—")
+                .monospacedDigit()
+        }
+    }
+
     private func cellContent(now: Date) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 4) {
-                Text(metric?.label(mode: fillMode) ?? "Unavailable")
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if let metric {
-                    PaceGlyph(metric: metric, now: now)
-                }
-                Text(metric?.headlineText(mode: fillMode) ?? metric?.valueText ?? "—")
-                    .monospacedDigit()
+            // Half a capsule can't hold "Gemini (5 hour)", and cutting it off hides which window it is.
+            ViewThatFits(in: .horizontal) {
+                headline(metric?.label(mode: fillMode) ?? "Unavailable", now: now)
+                headline(metric?.shortLabel(mode: fillMode) ?? "Unavailable", now: now)
             }
             .usageFont(.legend)
 
@@ -847,6 +899,10 @@ private struct DetailMetricCapsuleCell: View {
 
             if let restores = metric?.restoresLine(now: now) {
                 Text(restores)
+                    .usageFont(.supporting)
+                    .foregroundStyle(.secondary)
+            } else if let note = metric?.note {
+                Text(note)
                     .usageFont(.supporting)
                     .foregroundStyle(.secondary)
             } else if let metric, metric.showsLegacyResetLine, let resetDate = metric.resetDate {
@@ -905,7 +961,7 @@ private struct UsageOrbitView: View {
             } else if let metric = percentages.first {
                 orbitRing(
                     metric: metric,
-                    color: .blue,
+                    color: metric.id == metrics.first?.id ? .blue : .orange,
                     diameter: 106
                 )
             }
@@ -972,8 +1028,8 @@ private struct UsageOrbitView: View {
                                 .usageFont(.legendEmphasized)
                                 .monospacedDigit()
                         }
-                        if let restores = metric.restoresLine(now: now) {
-                            Text(restores)
+                        if let line = metric.restoresLine(now: now) ?? metric.note {
+                            Text(line)
                                 .usageFont(.supporting)
                                 .foregroundStyle(.secondary)
                         }
@@ -1026,17 +1082,19 @@ private struct ProviderHeader: View {
             Label(provider.settingsName, systemImage: provider.systemImage)
                 .usageFont(.detailHeader)
             Spacer()
-            Link(destination: provider.usagePageURL) {
-                HStack(spacing: 3) {
-                    Text("Details")
-                        .underline()
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 8, weight: .semibold))
+            if let usagePageURL = provider.usagePageURL {
+                Link(destination: usagePageURL) {
+                    HStack(spacing: 3) {
+                        Text("Details")
+                            .underline()
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 8, weight: .semibold))
+                    }
+                    .usageFont(.supporting)
                 }
-                .usageFont(.supporting)
+                .foregroundStyle(.secondary)
+                .help("Open \(provider.settingsName) usage page")
             }
-            .foregroundStyle(.secondary)
-            .help("Open \(provider.settingsName) usage page")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1143,78 +1201,40 @@ private struct OpenAIUsageView: View {
     }
 }
 
-private struct CursorUsageView: View {
-    @ObservedObject var service: ConnectedUsageService
+/// Grok Build and Antigravity: numbers T3 Code saved, with their age.
+private struct T3CodeUsageView: View {
+    let source: T3CodeProvider
+    let usage: T3CodeUsage?
     let style: DetailVisualizationStyle
     let metrics: [UsagePresentationMetric]
-    @Environment(\.usageFillMode) private var fillMode
 
     var body: some View {
-        ProviderHeader(provider: .cursor)
+        ProviderHeader(provider: source.provider)
 
-        if !service.isCursorConfigured {
-            configurePrompt("Add a Cursor session token in Settings.")
-        } else {
-            // Credential source is known independently of a successful usage
-            // fetch; keep plan and spend gated on usage data.
-            if let usage = service.cursorUsage {
-                let summaryMetrics = UsagePresentationMetrics.detailPair(
-                    for: .cursor,
-                    available: metrics
-                )
-                let summaryIDs = Set(summaryMetrics.map(\.id))
+        switch usage {
+        case .known(let checkedAt, _):
+            let summaryMetrics = UsagePresentationMetrics.detailPair(
+                for: source.provider,
+                available: metrics
+            )
 
-                DetailUsageVisualization(
-                    style: style,
-                    metrics: summaryMetrics
-                )
+            DetailUsageVisualization(style: style, metrics: summaryMetrics)
 
-                ForEach(metrics.filter { !summaryIDs.contains($0.id) }) { metric in
-                    UsageMetricRow(metric: metric)
-                }
-
-                if let spend = usage.spendLimitUsage,
-                   let used = spend.spent,
-                   let limit = spend.individualLimit {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text("On-Demand")
-                                .usageFont(.metric)
-                            Spacer()
-                            Text("\(UsageMoney.minorUnits(used)) / \(UsageMoney.minorUnits(limit))")
-                                .usageFont(.metric)
-                                .monospacedDigit()
-                        }
-                        let spent = min(max((spend.utilization ?? 0) / 100, 0), 1)
-                        ProgressView(value: fillMode.drawnShare(used: spent), total: 1)
-                            .tint(colorForPct(spent))
-                    }
-                }
-
-                let planInfo = service.cursorPlanInfo?.planInfo
-                if let plan = UsageDetailRows.cursorPlanLine(planInfo) {
-                    providerDetailRow(plan)
-                }
-                if let spend = UsageDetailRows.cursorSpendLine(
-                    planUsage: usage.planUsage,
-                    includedAmountCents: planInfo?.includedAmountCents
-                ) {
-                    providerDetailRow(spend)
-                }
-            } else {
-                loadingOrError(service.cursorError)
+            ForEach(metrics.dropFirst(summaryMetrics.count)) { metric in
+                UsageMetricRow(metric: metric)
             }
 
-            if let source = UsageDetailRows.cursorSourceLine(
-                source: service.cursorCredentialSource,
-                tokenExpiry: service.cursorTokenExpiry
-            ) {
-                providerDetailRow(source)
-            }
-        }
+            PaceLegend(metrics: metrics)
 
-        if let error = service.cursorError, service.cursorUsage != nil {
-            errorLabel(error)
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                providerDetailRow(
+                    UsageDetailRows.t3CodeCheckedLine(checkedAt: checkedAt, now: context.date)
+                )
+            }
+        case .unknown(let message):
+            providerDetailRow(message)
+        case nil:
+            loadingOrError(nil)
         }
     }
 }
@@ -1617,6 +1637,7 @@ private enum UsageFontRole {
     case pageTitle
     case sectionEyebrow
     case overviewTitle
+    case overviewLabel
     case overviewMetric
     case detailHeader
     case metric
@@ -1639,9 +1660,13 @@ private enum UsageFontRole {
         case (.overviewTitle, .comfortable): return .callout.weight(.semibold)
         case (.overviewTitle, .large): return .body.weight(.semibold)
 
-        case (.overviewMetric, .compact): return .caption2
-        case (.overviewMetric, .comfortable): return .caption
-        case (.overviewMetric, .large): return .callout
+        case (.overviewLabel, .compact): return .caption
+        case (.overviewLabel, .comfortable): return .subheadline
+        case (.overviewLabel, .large): return .body
+
+        case (.overviewMetric, .compact): return .callout.weight(.semibold)
+        case (.overviewMetric, .comfortable): return .body.weight(.semibold)
+        case (.overviewMetric, .large): return .title3.weight(.semibold)
 
         case (.detailHeader, .compact): return .subheadline.weight(.semibold)
         case (.detailHeader, .comfortable): return .headline

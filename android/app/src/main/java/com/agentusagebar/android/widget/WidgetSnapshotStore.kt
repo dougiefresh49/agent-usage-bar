@@ -5,7 +5,6 @@ import com.agentusagebar.android.data.model.AppUsageSnapshot
 import com.agentusagebar.android.data.model.ProviderUsageState
 import com.agentusagebar.android.data.model.UsageMetric
 import com.agentusagebar.android.data.model.UsageProvider
-import java.util.Locale
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -18,7 +17,7 @@ internal val widgetSnapshotJson = Json {
 
 /**
  * Widgets run in a separate process lifecycle from the UI. Persist the last
- * usage snapshot so Glance can render Cursor/ElevenLabs even when the activity
+ * usage snapshot so Glance can render every provider even when the activity
  * process is not warm.
  */
 object WidgetSnapshotStore {
@@ -53,8 +52,6 @@ object WidgetSnapshotStore {
 data class LoadedWidgetSnapshot(
     val providers: Map<UsageProvider, ProviderUsageState> = UsageProvider.entries
         .associateWith { ProviderUsageState(it, false) },
-    val cursorRenewsAtEpochMs: Long? = null,
-    val cursorPlanName: String? = null,
     val claudePlanLabel: String? = null,
 )
 
@@ -62,8 +59,6 @@ data class LoadedWidgetSnapshot(
 internal data class WidgetSnapshotPayload(
     val generatedAtEpochMs: Long = 0L,
     val providers: Map<String, WidgetProviderSnapshot> = emptyMap(),
-    val cursorRenewsAtEpochMs: Long? = null,
-    val cursorPlanName: String? = null,
     val claudePlanLabel: String? = null,
 )
 
@@ -87,8 +82,6 @@ internal data class WidgetMetricSnapshot(
 )
 
 internal fun widgetSnapshotPayload(snapshot: AppUsageSnapshot): WidgetSnapshotPayload {
-    val planInfo = snapshot.cursorPlanInfo?.planInfo
-    val renewsAt = planInfo?.billingCycleEnd?.toDoubleOrNull()?.toLong()
     return WidgetSnapshotPayload(
         generatedAtEpochMs = snapshot.generatedAtEpochMs,
         providers = UsageProvider.entries.associate { provider ->
@@ -110,8 +103,6 @@ internal fun widgetSnapshotPayload(snapshot: AppUsageSnapshot): WidgetSnapshotPa
                 },
             )
         },
-        cursorRenewsAtEpochMs = renewsAt,
-        cursorPlanName = planInfo?.planName?.takeIf { it.isNotBlank() },
         claudePlanLabel = snapshot.claudeProfile?.planLabel?.takeIf { it.isNotBlank() },
     )
 }
@@ -143,8 +134,6 @@ internal fun loadedWidgetSnapshot(payload: WidgetSnapshotPayload): LoadedWidgetS
     }
     return LoadedWidgetSnapshot(
         providers = providers,
-        cursorRenewsAtEpochMs = payload.cursorRenewsAtEpochMs,
-        cursorPlanName = payload.cursorPlanName,
         claudePlanLabel = payload.claudePlanLabel,
     )
 }
@@ -156,39 +145,6 @@ internal fun encodeWidgetSnapshotPayload(payload: WidgetSnapshotPayload): String
 internal fun decodeWidgetSnapshotPayload(raw: String): WidgetSnapshotPayload =
     widgetSnapshotJson.decodeFromString(raw)
 
-/**
- * Cursor plan headline: "Pro · $20/mo · renews in 12d".
- * Null when every part is absent.
- */
-internal fun formatCursorPlanRow(
-    planName: String?,
-    price: String?,
-    renewsAtEpochMs: Long?,
-    nowMs: Long = System.currentTimeMillis(),
-): String? {
-    val parts = listOfNotNull(
-        planName?.takeIf { it.isNotBlank() },
-        price?.takeIf { it.isNotBlank() },
-        renewsAtEpochMs?.let { formatRenewsIn(it, nowMs) },
-    )
-    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
-}
-
-/**
- * Spend line from included allotment and used cents written by the Mac snapshot.
- */
-internal fun formatCursorSpendRow(
-    usedAmountCents: Int?,
-    includedAmountCents: Int?,
-): String? {
-    val cents = includedAmountCents ?: return null
-    if (cents < 0) return null
-    val used = usedAmountCents ?: return null
-    val limitDollars = cents / 100.0
-    val usedDollars = used / 100.0
-    return "used $%.2f of $%.2f".format(Locale.US, usedDollars, limitDollars)
-}
-
 /** Claude tier line: "Max 20x · active". Null when both parts are absent. */
 internal fun formatClaudePlanRow(
     planLabel: String?,
@@ -199,22 +155,4 @@ internal fun formatClaudePlanRow(
         subscriptionStatus?.takeIf { it.isNotBlank() },
     )
     return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
-}
-
-/** Provider Usage widget caption: "renews in 12d". */
-internal fun formatRenewsIn(
-    renewsAtEpochMs: Long,
-    nowMs: Long = System.currentTimeMillis(),
-): String {
-    val delta = renewsAtEpochMs - nowMs
-    val abs = kotlin.math.abs(delta)
-    val value = when {
-        abs < java.util.concurrent.TimeUnit.MINUTES.toMillis(1) -> "moments"
-        abs < java.util.concurrent.TimeUnit.HOURS.toMillis(1) ->
-            "${java.util.concurrent.TimeUnit.MILLISECONDS.toMinutes(abs)}m"
-        abs < java.util.concurrent.TimeUnit.DAYS.toMillis(1) ->
-            "${java.util.concurrent.TimeUnit.MILLISECONDS.toHours(abs)}h"
-        else -> "${java.util.concurrent.TimeUnit.MILLISECONDS.toDays(abs)}d"
-    }
-    return if (delta >= 0) "renews in $value" else "renewed $value ago"
 }

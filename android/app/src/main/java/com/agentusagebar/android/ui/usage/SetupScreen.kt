@@ -1,5 +1,6 @@
 package com.agentusagebar.android.ui.usage
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -72,8 +73,12 @@ fun SetupScreen(
         }
 
         Text("Provider widget focus", style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            UsageProvider.entries.forEach { provider ->
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Setup runs before pairing, so whether the Mac has T3 Code's usage isn't known yet.
+            UsageProvider.entries.filterNot { it.readsFromT3Code }.forEach { provider ->
                 FilterChip(
                     selected = settings.widgetProvider == provider,
                     onClick = { onWidgetProviderChange(provider) },

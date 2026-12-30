@@ -337,16 +337,24 @@ class UsageViewModel(
         viewModelScope.launch { repository.setOpenAIResetCreditsThreshold(value) }
     }
 
-    fun setCursorAPIThreshold(value: Int) {
-        viewModelScope.launch { repository.setCursorAPIThreshold(value) }
+    fun setGrokWeeklyThreshold(value: Int) {
+        viewModelScope.launch { repository.setGrokWeeklyThreshold(value) }
     }
 
-    fun setCursorAutoThreshold(value: Int) {
-        viewModelScope.launch { repository.setCursorAutoThreshold(value) }
+    fun setAntigravityGeminiSessionThreshold(value: Int) {
+        viewModelScope.launch { repository.setAntigravityGeminiSessionThreshold(value) }
     }
 
-    fun setCursorCreditThreshold(value: Int) {
-        viewModelScope.launch { repository.setCursorCreditThreshold(value) }
+    fun setAntigravityGeminiWeeklyThreshold(value: Int) {
+        viewModelScope.launch { repository.setAntigravityGeminiWeeklyThreshold(value) }
+    }
+
+    fun setAntigravityClaudeGPTSessionThreshold(value: Int) {
+        viewModelScope.launch { repository.setAntigravityClaudeGPTSessionThreshold(value) }
+    }
+
+    fun setAntigravityClaudeGPTWeeklyThreshold(value: Int) {
+        viewModelScope.launch { repository.setAntigravityClaudeGPTWeeklyThreshold(value) }
     }
 
     fun consumeMessage() {

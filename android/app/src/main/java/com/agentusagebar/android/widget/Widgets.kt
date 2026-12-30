@@ -53,6 +53,8 @@ import com.agentusagebar.android.data.model.ProviderUsageState
 import com.agentusagebar.android.data.model.UsageMetric
 import com.agentusagebar.android.data.model.UsageMetricPreferences
 import com.agentusagebar.android.data.model.UsageProvider
+import com.agentusagebar.android.data.model.visibleProviders
+import com.agentusagebar.android.ui.components.checkedAge
 import com.agentusagebar.android.ui.components.compactRemainingTime
 import com.agentusagebar.android.ui.components.countdownProgress
 import com.agentusagebar.android.ui.components.orbitLegendMetrics
@@ -82,18 +84,35 @@ internal enum class ResponsiveOverviewLayout {
     GRID,
 }
 
+/**
+ * Every layout is [columns] cells wide with as many rows as the providers need. A short last row
+ * keeps the same chart size and spreads its cells evenly.
+ */
 internal data class ResponsiveOverviewSpec(
     val layout: ResponsiveOverviewLayout,
+    val columns: Int,
+    val cellWidthDp: Float,
+    val cellHeightDp: Float,
     val chartSizeDp: Float,
+    val captionHeightDp: Float,
     val labelFontSizeSp: Float,
+    /** Name and value on separate lines, for row cells too narrow to hold both on one. */
+    val stackCaption: Boolean,
+    /** There is height to spare under the chart for the T3 Code age line. */
+    val showCheckedAge: Boolean,
     val showSecondaryMetrics: Boolean,
     val showActions: Boolean,
 )
+
+private const val OUTER_PADDING_DP = 6f
+private const val CELL_GAP_DP = 2f
+internal const val CHECKED_AGE_HEIGHT_DP = 12f
 
 internal fun responsiveOverviewSpec(
     widthDp: Float,
     heightDp: Float,
     actionsAvailable: Boolean,
+    providerCount: Int,
 ): ResponsiveOverviewSpec {
     val width = widthDp.coerceAtLeast(1f)
     val height = heightDp.coerceAtLeast(1f)
@@ -106,40 +125,59 @@ internal fun responsiveOverviewSpec(
         layout == ResponsiveOverviewLayout.GRID &&
         width >= 220f &&
         height >= 230f
-    val outerPadding = 6f
-    val itemGap = 2f
-    val captionHeight = 14f
     val actionSpace = if (showActions) 46f else 0f
-    val contentWidth = (width - outerPadding).coerceAtLeast(1f)
-    val contentHeight = (height - outerPadding - actionSpace).coerceAtLeast(1f)
-    val cellWidth: Float
-    val cellHeight: Float
-    when (layout) {
-        ResponsiveOverviewLayout.HORIZONTAL -> {
-            cellWidth = (contentWidth - itemGap * 3f) / 4f
-            cellHeight = contentHeight
-        }
-        ResponsiveOverviewLayout.VERTICAL -> {
-            cellWidth = contentWidth
-            cellHeight = (contentHeight - itemGap * 3f) / 4f
-        }
-        ResponsiveOverviewLayout.GRID -> {
-            cellWidth = (contentWidth - itemGap) / 2f
-            cellHeight = (contentHeight - itemGap) / 2f
-        }
+    val contentWidth = (width - OUTER_PADDING_DP).coerceAtLeast(1f)
+    val contentHeight = (height - OUTER_PADDING_DP - actionSpace).coerceAtLeast(1f)
+    fun specFor(columns: Int) = overviewSpecForColumns(
+        layout = layout,
+        columns = columns,
+        cellWidth = contentWidth / columns - CELL_GAP_DP,
+        cellHeight = contentHeight / ((providerCount + columns - 1) / columns) - CELL_GAP_DP,
+        showActions = showActions,
+    )
+    return when (layout) {
+        ResponsiveOverviewLayout.HORIZONTAL -> specFor(providerCount)
+        ResponsiveOverviewLayout.VERTICAL -> specFor(1)
+        // Two or three columns, whichever leaves room for the bigger charts.
+        ResponsiveOverviewLayout.GRID -> listOf(specFor(2), specFor(3)).maxBy { it.chartSizeDp }
+    }
+}
+
+private fun overviewSpecForColumns(
+    layout: ResponsiveOverviewLayout,
+    columns: Int,
+    cellWidth: Float,
+    cellHeight: Float,
+    showActions: Boolean,
+): ResponsiveOverviewSpec {
+    val stackCaption = layout == ResponsiveOverviewLayout.HORIZONTAL &&
+        cellWidth < 72f &&
+        cellHeight >= 64f
+    val captionHeight = when {
+        stackCaption -> 26f
+        // Charts this small get the 7sp label, which needs less height.
+        cellHeight < 48f -> 10f
+        else -> 14f
     }
     val chartLimit = if (layout == ResponsiveOverviewLayout.GRID) 160f else 120f
     val chartSize = min(cellWidth, cellHeight - captionHeight)
-        .coerceIn(24f, chartLimit)
+        .coerceIn(20f, chartLimit)
     return ResponsiveOverviewSpec(
         layout = layout,
+        columns = columns,
+        cellWidthDp = cellWidth,
+        cellHeightDp = cellHeight,
         chartSizeDp = chartSize,
+        captionHeightDp = captionHeight,
         labelFontSizeSp = when {
             chartSize < 38f -> 7f
-            chartSize < 52f -> 8f
+            // "Antigravity 100%" needs the smaller label to fit one line in a narrow cell.
+            chartSize < 52f || (!stackCaption && cellWidth < 76f) -> 8f
             chartSize < 72f -> 9f
             else -> 10f
         },
+        stackCaption = stackCaption,
+        showCheckedAge = cellHeight - chartSize - captionHeight >= CHECKED_AGE_HEIGHT_DP,
         showSecondaryMetrics = layout == ResponsiveOverviewLayout.GRID && cellWidth >= 108f,
         showActions = showActions,
     )
@@ -151,7 +189,7 @@ abstract class SnapshotOverviewWidget(
     override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        // Always read the persisted snapshot so all four providers render even if
+        // Always read the persisted snapshot so every provider renders even if
         // the activity process is cold.
         val loaded = WidgetSnapshotStore.load(context)
         val settings = SettingsStore(context).settings.first()
@@ -206,11 +244,10 @@ class ProviderWidget : GlanceAppWidget() {
         provideContent {
             GlanceTheme {
                 ProviderWidgetContent(
-                    state = orderedState,
+                    storedState = orderedState,
                     style = settings.detailStyle,
                     fillMode = settings.fillMode,
                     claudeOrbitCenterMetric = settings.claudeWidgetOrbitCenterMetric,
-                    cursorRenewsAtEpochMs = loaded.cursorRenewsAtEpochMs,
                 )
             }
         }
@@ -232,16 +269,15 @@ private fun OverviewWidgetContent(
     openAppAction: Action,
     openSettingsAction: Action,
 ) {
-    val states = listOf(
-        UsageProvider.CLAUDE,
-        UsageProvider.OPENAI,
-        UsageProvider.CURSOR,
-        UsageProvider.ELEVENLABS,
-    ).map { providers[it] ?: ProviderUsageState(it, false) }
+    val nowMs = System.currentTimeMillis()
+    val states = visibleProviders(providers).map {
+        (providers[it] ?: ProviderUsageState(it, false)).asOf(nowMs)
+    }
     val spec = responsiveOverviewSpec(
         widthDp = size.width.value,
         heightDp = size.height.value,
         actionsAvailable = actionsAvailable,
+        providerCount = states.size,
     )
 
     Column(
@@ -252,63 +288,32 @@ private fun OverviewWidgetContent(
             .padding(3.dp)
             .clickable(openAppAction),
     ) {
-        when (spec.layout) {
-            ResponsiveOverviewLayout.GRID -> OverviewGrid(
-                states = states,
-                style = style,
-                fillMode = fillMode,
-                preferredProvider = preferredProvider,
-                primaryMetric = primaryMetric,
-                secondaryMetric = secondaryMetric,
-                claudeOrbitCenterMetric = claudeOrbitCenterMetric,
-                claudeDisplayMetric = claudeDisplayMetric,
-                chartSizeDp = spec.chartSizeDp,
-                labelFontSizeSp = spec.labelFontSizeSp,
-                showSecondaryMetrics = spec.showSecondaryMetrics,
-                modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
-            )
-
-            ResponsiveOverviewLayout.HORIZONTAL -> Row(
-                modifier = GlanceModifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                states.forEachIndexed { index, state ->
-                    StripOverviewCell(
-                    state,
-                    style,
-                    fillMode,
-                    preferredProvider,
-                        primaryMetric,
-                        secondaryMetric,
-                        claudeOrbitCenterMetric,
-                        claudeDisplayMetric,
-                        chartSizeDp = spec.chartSizeDp,
-                        labelFontSizeSp = spec.labelFontSizeSp,
-                        modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
-                    )
-                    if (index != states.lastIndex) Spacer(GlanceModifier.width(2.dp))
-                }
-            }
-
-            ResponsiveOverviewLayout.VERTICAL -> Column(
-                modifier = GlanceModifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                states.forEachIndexed { index, state ->
-                    StripOverviewCell(
-                    state,
-                    style,
-                    fillMode,
-                    preferredProvider,
-                        primaryMetric,
-                        secondaryMetric,
-                        claudeOrbitCenterMetric,
-                        claudeDisplayMetric,
-                        chartSizeDp = spec.chartSizeDp,
-                        labelFontSizeSp = spec.labelFontSizeSp,
-                        modifier = GlanceModifier.defaultWeight().fillMaxWidth(),
-                    )
-                    if (index != states.lastIndex) Spacer(GlanceModifier.height(2.dp))
+        Column(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
+            states.chunked(spec.columns).forEach { rowStates ->
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    rowStates.forEach { state ->
+                        OverviewCell(
+                            state = state,
+                            style = style,
+                            fillMode = fillMode,
+                            preferredProvider = preferredProvider,
+                            primaryMetric = primaryMetric,
+                            secondaryMetric = secondaryMetric,
+                            claudeOrbitCenterMetric = claudeOrbitCenterMetric,
+                            claudeDisplayMetric = claudeDisplayMetric,
+                            spec = spec,
+                            nowMs = nowMs,
+                            // Padding makes the gap: Glance drops a Row's children after the
+                            // tenth, and six cells with spacers between them would be eleven.
+                            modifier = GlanceModifier
+                                .defaultWeight()
+                                .fillMaxHeight()
+                                .padding((CELL_GAP_DP / 2f).dp),
+                        )
+                    }
                 }
             }
         }
@@ -324,70 +329,6 @@ private fun OverviewWidgetContent(
 }
 
 @Composable
-private fun OverviewGrid(
-    states: List<ProviderUsageState>,
-    style: DetailVisualizationStyle,
-    fillMode: UsageFillMode,
-    preferredProvider: UsageProvider,
-    primaryMetric: String,
-    secondaryMetric: String,
-    claudeOrbitCenterMetric: String,
-    claudeDisplayMetric: String,
-    chartSizeDp: Float,
-    labelFontSizeSp: Float,
-    showSecondaryMetrics: Boolean,
-    modifier: GlanceModifier,
-) {
-    Column(modifier = modifier) {
-        Row(
-            modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            states.take(2).forEachIndexed { index, state ->
-                OverviewCell(
-                    state,
-                    style,
-                    fillMode,
-                    preferredProvider,
-                    primaryMetric,
-                    secondaryMetric,
-                    claudeOrbitCenterMetric,
-                    claudeDisplayMetric,
-                    chartSizeDp,
-                    labelFontSizeSp,
-                    showSecondaryMetrics,
-                    GlanceModifier.defaultWeight().fillMaxHeight(),
-                )
-                if (index == 0) Spacer(GlanceModifier.width(2.dp))
-            }
-        }
-        Spacer(GlanceModifier.height(2.dp))
-        Row(
-            modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            states.drop(2).forEachIndexed { index, state ->
-                OverviewCell(
-                    state,
-                    style,
-                    fillMode,
-                    preferredProvider,
-                    primaryMetric,
-                    secondaryMetric,
-                    claudeOrbitCenterMetric,
-                    claudeDisplayMetric,
-                    chartSizeDp,
-                    labelFontSizeSp,
-                    showSecondaryMetrics,
-                    GlanceModifier.defaultWeight().fillMaxHeight(),
-                )
-                if (index == 0) Spacer(GlanceModifier.width(2.dp))
-            }
-        }
-    }
-}
-
-@Composable
 private fun OverviewCell(
     state: ProviderUsageState,
     style: DetailVisualizationStyle,
@@ -397,9 +338,8 @@ private fun OverviewCell(
     secondaryMetric: String,
     claudeOrbitCenterMetric: String,
     claudeDisplayMetric: String,
-    chartSizeDp: Float,
-    labelFontSizeSp: Float,
-    showSecondaryMetrics: Boolean,
+    spec: ResponsiveOverviewSpec,
+    nowMs: Long,
     modifier: GlanceModifier,
 ) {
     val pair = overviewMetricPair(
@@ -420,104 +360,123 @@ private fun OverviewCell(
         metricID = claudeDisplayMetric,
         fallback = primary,
     )
-    val displaySecondary = secondary?.takeIf { it.id != displayMetric?.id }
+    val isGrid = spec.layout == ResponsiveOverviewLayout.GRID
+    val hasUsageBar = !state.isUnknown && primary?.hasReset != true
     Column(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (style == DetailVisualizationStyle.ORBIT && primary?.percentUsed != null) {
-            val label = compactRemainingTime(orbitCenter?.resetsAtEpochMs) ?: "—"
-            val countdown = countdownProgress(
-                orbitCenter?.resetsAtEpochMs,
-                orbitCenter?.resetIntervalMs,
-            )
+            val label = compactRemainingTime(orbitCenter?.resetsAtEpochMs, nowMs) ?: "—"
             val bitmap = OrbitBitmapRenderer.render(
-                sizePx = orbitBitmapSize(chartSizeDp),
+                sizePx = orbitBitmapSize(spec.chartSizeDp),
                 primaryPercent = primary.percentUsed,
                 secondaryPercent = secondary?.percentUsed,
-                centerLabel = label.take(7),
-                countdownFraction = countdown,
+                centerLabel = label.take(if (isGrid) 7 else 6),
+                countdownFraction = countdownProgress(
+                    orbitCenter?.resetsAtEpochMs,
+                    orbitCenter?.resetIntervalMs,
+                    nowMs,
+                ),
                 fillMode = fillMode,
             )
             Image(
                 provider = ImageProvider(bitmap),
                 contentDescription = state.provider.shortName,
-                modifier = GlanceModifier.size(chartSizeDp.dp),
+                modifier = GlanceModifier.size(spec.chartSizeDp.dp),
             )
-            ProviderValueRow(
-                state = state,
-                primary = displayMetric,
-                secondary = displaySecondary,
-                fontSizeSp = labelFontSizeSp,
-                includeSecondary = showSecondaryMetrics,
-                fillMode = fillMode,
+            OverviewCaption(
+                name = state.provider.shortName,
+                value = overviewValue(
+                    state = state,
+                    pair = pair,
+                    primary = displayMetric,
+                    secondary = secondary?.takeIf {
+                        spec.showSecondaryMetrics && it.id != displayMetric?.id
+                    },
+                    fillMode = fillMode,
+                ),
+                spec = spec,
             )
         } else {
-            ProviderValueRow(
+            // A row or column cell leads with the bare value; a grid cell ends with the secondary.
+            val value = overviewValue(
                 state = state,
+                pair = pair,
                 primary = primary,
-                secondary = secondary,
-                fontSizeSp = labelFontSizeSp,
-                includeSecondary = showSecondaryMetrics,
+                secondary = secondary?.takeIf { spec.showSecondaryMetrics },
                 fillMode = fillMode,
             )
-            Spacer(GlanceModifier.height(2.dp))
-            UsageBarGlance(primary?.percentUsed, fillMode = fillMode)
-            secondary?.takeIf { showSecondaryMetrics }?.let {
-                Spacer(GlanceModifier.height(2.dp))
+            if (!isGrid && hasUsageBar) {
                 Text(
-                    text = it.displayValue(fillMode),
+                    text = value,
                     style = TextStyle(
-                        color = ColorProvider(WidgetMuted),
-                        fontSize = labelFontSizeSp.sp,
+                        color = ColorProvider(WidgetFg),
+                        fontSize = spec.labelFontSizeSp.sp,
+                        fontWeight = FontWeight.Medium,
                     ),
                     maxLines = 1,
                 )
+                Spacer(GlanceModifier.height(2.dp))
+                UsageBarGlance(primary?.percentUsed, fillMode = fillMode)
+                Spacer(GlanceModifier.height(2.dp))
             }
+            OverviewCaption(name = state.provider.shortName, value = value, spec = spec)
+            if (isGrid && hasUsageBar) {
+                Spacer(GlanceModifier.height(2.dp))
+                UsageBarGlance(primary?.percentUsed, fillMode = fillMode)
+                secondary?.takeIf { spec.showSecondaryMetrics }?.let {
+                    Spacer(GlanceModifier.height(2.dp))
+                    Text(
+                        text = it.displayValue(fillMode),
+                        style = TextStyle(
+                            color = ColorProvider(WidgetMuted),
+                            fontSize = spec.labelFontSizeSp.sp,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        if (spec.showCheckedAge) {
+            // Blank for the other providers, so charts in a row stay level with each other.
+            Text(
+                text = checkedAge(state, nowMs).orEmpty(),
+                style = TextStyle(color = ColorProvider(WidgetMuted), fontSize = 8.sp),
+                maxLines = 1,
+            )
         }
     }
 }
 
+/** Provider name and value: a compact centered group, or two lines in a narrow row cell. */
 @Composable
-private fun ProviderValueRow(
-    state: ProviderUsageState,
-    primary: UsageMetric?,
-    secondary: UsageMetric?,
-    fontSizeSp: Float,
-    includeSecondary: Boolean,
-    fillMode: UsageFillMode,
-) {
-    val value = when {
-        !state.isConfigured -> "Connect"
-        primary == null -> "…"
-        else -> listOfNotNull(
-            primary.displayValue(fillMode),
-            secondary
-                ?.takeIf {
-                    includeSecondary && (it.percentUsed != null || it.countValue != null)
-                }
-                ?.displayValue(fillMode),
-        ).joinToString(" · ")
+private fun OverviewCaption(name: String, value: String, spec: ResponsiveOverviewSpec) {
+    val mutedStyle = TextStyle(
+        color = ColorProvider(WidgetMuted),
+        fontSize = spec.labelFontSizeSp.sp,
+    )
+    if (spec.layout != ResponsiveOverviewLayout.GRID) {
+        if (spec.stackCaption) {
+            Text(text = name, style = mutedStyle, maxLines = 1)
+            Text(text = value, style = mutedStyle, maxLines = 1)
+        } else {
+            Text(text = "$name $value", style = mutedStyle, maxLines = 1)
+        }
+        return
     }
     // Keep the name + value as a compact centered group under the chart.
     // Filling the cell width (and weighting the name) pushes values to the
     // outer edges as the widget grows, which clips on the right column.
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = state.provider.shortName,
-            style = TextStyle(
-                color = ColorProvider(WidgetMuted),
-                fontSize = fontSizeSp.sp,
-            ),
-            maxLines = 1,
-        )
+        Text(text = name, style = mutedStyle, maxLines = 1)
         Spacer(GlanceModifier.width(4.dp))
         Text(
             text = value,
             style = TextStyle(
                 color = ColorProvider(WidgetFg),
-                fontSize = fontSizeSp.sp,
+                fontSize = spec.labelFontSizeSp.sp,
                 fontWeight = FontWeight.Medium,
             ),
             maxLines = 1,
@@ -525,102 +484,45 @@ private fun ProviderValueRow(
     }
 }
 
-@Composable
-private fun StripOverviewCell(
+/** The usage text beside a provider's name in the overview widgets. */
+internal fun overviewValue(
     state: ProviderUsageState,
-    style: DetailVisualizationStyle,
+    pair: List<UsageMetric>,
+    primary: UsageMetric?,
+    secondary: UsageMetric?,
     fillMode: UsageFillMode,
-    preferredProvider: UsageProvider,
-    primaryMetric: String,
-    secondaryMetric: String,
-    claudeOrbitCenterMetric: String,
-    claudeDisplayMetric: String,
-    chartSizeDp: Float,
-    labelFontSizeSp: Float,
-    modifier: GlanceModifier,
-) {
-    val pair = overviewMetricPair(state, preferredProvider, primaryMetric, secondaryMetric)
-    val primary = pair.getOrNull(0)
-    val secondary = pair.getOrNull(1)
-    val orbitCenter = claudeWidgetMetric(
-        state = state,
-        metricID = claudeOrbitCenterMetric,
-        fallback = primary,
-    )
-    val displayMetric = claudeWidgetMetric(
-        state = state,
-        metricID = claudeDisplayMetric,
-        fallback = primary,
-    )
-
-    Column(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (style == DetailVisualizationStyle.ORBIT && primary?.percentUsed != null) {
-            val label = compactRemainingTime(orbitCenter?.resetsAtEpochMs) ?: "—"
-            val bitmap = OrbitBitmapRenderer.render(
-                sizePx = orbitBitmapSize(chartSizeDp),
-                primaryPercent = primary.percentUsed,
-                secondaryPercent = secondary?.percentUsed,
-                centerLabel = label.take(6),
-                countdownFraction = countdownProgress(
-                    orbitCenter?.resetsAtEpochMs,
-                    orbitCenter?.resetIntervalMs,
-                ),
-                fillMode = fillMode,
-            )
-            Image(
-                provider = ImageProvider(bitmap),
-                contentDescription = state.provider.shortName,
-                modifier = GlanceModifier.size(chartSizeDp.dp),
-            )
-        } else {
-            Text(
-                text = primary?.displayValue(fillMode) ?: if (state.isConfigured) "…" else "Connect",
-                style = TextStyle(
-                    color = ColorProvider(WidgetFg),
-                    fontSize = labelFontSizeSp.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-                maxLines = 1,
-            )
-            Spacer(GlanceModifier.height(2.dp))
-            UsageBarGlance(primary?.percentUsed, fillMode = fillMode)
-            Spacer(GlanceModifier.height(2.dp))
-        }
-        Text(
-            text = stripCaption(
-                state,
-                if (style == DetailVisualizationStyle.ORBIT) displayMetric else primary,
-                fillMode = fillMode,
-            ),
-            style = TextStyle(
-                color = ColorProvider(WidgetMuted),
-                fontSize = labelFontSizeSp.sp,
-            ),
-            maxLines = 1,
-        )
-    }
+): String {
+    if (!state.isConfigured) return "Connect"
+    if (state.isUnknown) return "Unknown"
+    if (primary == null) return "…"
+    // When a reset dropped one window of the pair, name the one that is left.
+    val window = UsageMetricPreferences.t3CodeShortLabel(primary.id)
+        ?.takeIf { pair.size == 1 && state.metrics.size > 1 && !primary.hasReset }
+    val value = listOfNotNull(
+        primary,
+        secondary?.takeIf { it.percentUsed != null || it.countValue != null },
+    ).joinToString(" · ") { it.displayValue(fillMode) }
+    return listOfNotNull(window, value).joinToString(" ")
 }
 
 private fun orbitBitmapSize(chartSizeDp: Float): Int {
     return (chartSizeDp * 4f).toInt().coerceIn(128, 640)
 }
 
-private fun overviewMetricPair(
+/** The pair a cell draws. A window that has reset gives way to one that is still current. */
+internal fun overviewMetricPair(
     state: ProviderUsageState,
     preferredProvider: UsageProvider,
     primaryMetric: String,
     secondaryMetric: String,
 ): List<UsageMetric> {
-    return UsageMetricPreferences.resolvedPair(
+    val pair = UsageMetricPreferences.resolvedPair(
         provider = state.provider,
         primaryID = if (state.provider == preferredProvider) primaryMetric else "",
         secondaryID = if (state.provider == preferredProvider) secondaryMetric else "",
         available = state.metrics,
     )
+    return pair.filterNot { it.hasReset }.ifEmpty { pair.take(1) }
 }
 
 internal fun claudeWidgetMetric(
@@ -634,19 +536,6 @@ internal fun claudeWidgetMetric(
         fallbackID = UsageMetricPreferences.CLAUDE_FIVE_HOUR,
         available = state.metrics,
     ) ?: fallback
-}
-
-private fun stripCaption(
-    state: ProviderUsageState,
-    primary: UsageMetric?,
-    fillMode: UsageFillMode,
-): String {
-    val value = when {
-        !state.isConfigured -> "Connect"
-        primary == null -> "…"
-        else -> primary.displayValue(fillMode)
-    }
-    return "${state.provider.shortName} $value"
 }
 
 @Composable
@@ -713,12 +602,16 @@ private fun QuickAction(
 
 @Composable
 private fun ProviderWidgetContent(
-    state: ProviderUsageState,
+    storedState: ProviderUsageState,
     style: DetailVisualizationStyle,
     fillMode: UsageFillMode,
     claudeOrbitCenterMetric: String,
-    cursorRenewsAtEpochMs: Long? = null,
 ) {
+    val nowMs = System.currentTimeMillis()
+    val state = storedState.asOf(nowMs)
+    // T3 Code's windows arrive in pairs, so its rings stay on the chosen pair.
+    val ringSource = if (state.provider.readsFromT3Code) state.metrics.take(2) else state.metrics
+    val current = ringSource.filterNot { it.hasReset }
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
@@ -735,14 +628,13 @@ private fun ProviderWidgetContent(
                 fontSize = 14.sp,
             ),
         )
-        if (state.provider == UsageProvider.CURSOR) {
-            cursorRenewsAtEpochMs?.let { renewsAt ->
-                Spacer(GlanceModifier.height(2.dp))
-                Text(
-                    text = formatRenewsIn(renewsAt),
-                    style = TextStyle(color = ColorProvider(WidgetMuted), fontSize = 11.sp),
-                )
-            }
+        checkedAge(state, nowMs)?.let { age ->
+            Spacer(GlanceModifier.height(2.dp))
+            Text(
+                text = "Checked $age",
+                style = TextStyle(color = ColorProvider(WidgetMuted), fontSize = 11.sp),
+                maxLines = 1,
+            )
         }
         Spacer(GlanceModifier.height(8.dp))
         when {
@@ -752,15 +644,21 @@ private fun ProviderWidgetContent(
                     style = TextStyle(color = ColorProvider(WidgetMuted), fontSize = 12.sp),
                 )
             }
+            state.isUnknown -> {
+                Text(
+                    text = "Unknown",
+                    style = TextStyle(color = ColorProvider(WidgetMuted), fontSize = 12.sp),
+                )
+            }
             state.metrics.isEmpty() -> {
                 Text(
                     text = state.error ?: "Loading…",
                     style = TextStyle(color = ColorProvider(WidgetMuted), fontSize = 12.sp),
                 )
             }
-            style == DetailVisualizationStyle.ORBIT -> {
-                val ringMetrics = state.metrics.filter { it.percentUsed != null }.take(2)
-                val legendMetrics = orbitLegendMetrics(state.metrics)
+            style == DetailVisualizationStyle.ORBIT && current.isNotEmpty() -> {
+                val ringMetrics = current.filter { it.percentUsed != null }.take(2)
+                val legendMetrics = orbitLegendMetrics(current)
                 val primary = ringMetrics.getOrNull(0)
                 val secondary = ringMetrics.getOrNull(1)
                 val orbitCenter = claudeWidgetMetric(
@@ -843,17 +741,22 @@ private fun MetricLine(metric: UsageMetric, compact: Boolean, fillMode: UsageFil
                 maxLines = 1,
                 modifier = GlanceModifier.defaultWeight(),
             )
-            Text(
-                text = metric.displayValue(fillMode),
-                style = TextStyle(
-                    color = ColorProvider(WidgetFg),
-                    fontSize = if (compact) 11.sp else 12.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-            )
+            // The detail line below already says the window reset.
+            if (!metric.hasReset) {
+                Text(
+                    text = metric.displayValue(fillMode),
+                    style = TextStyle(
+                        color = ColorProvider(WidgetFg),
+                        fontSize = if (compact) 11.sp else 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                )
+            }
         }
-        Spacer(GlanceModifier.height(3.dp))
-        UsageBarGlance(metric.percentUsed, fillMode = fillMode)
+        if (!metric.hasReset) {
+            Spacer(GlanceModifier.height(3.dp))
+            UsageBarGlance(metric.percentUsed, fillMode = fillMode)
+        }
         if (!compact) {
             metric.resetsAtEpochMs?.let { reset ->
                 Spacer(GlanceModifier.height(2.dp))
@@ -878,17 +781,17 @@ private fun shortMetricLabel(
 ): String = when (metric.id) {
     UsageMetricPreferences.CLAUDE_FIVE_HOUR -> "5h"
     UsageMetricPreferences.CLAUDE_SEVEN_DAY -> "7d"
-    UsageMetricPreferences.CURSOR_MODELS -> "Models"
-    UsageMetricPreferences.CURSOR_API -> "API"
-    UsageMetricPreferences.CURSOR_GROK_BOT -> "Grok"
     UsageMetricPreferences.OPENAI_PRIMARY -> "Primary"
     UsageMetricPreferences.OPENAI_SECONDARY -> "Secondary"
     UsageMetricPreferences.OPENAI_RESET_CREDITS -> "Reset Credits"
     UsageMetricPreferences.ELEVENLABS_CREDITS ->
         if (fillMode == UsageFillMode.DRAIN) "Credits" else "Used"
     UsageMetricPreferences.ELEVENLABS_REMAINING -> "Left"
-    else -> metricLabelForMode(metric.id, metric.label, fillMode)
-        .replace(" Window", "")
+    else -> UsageMetricPreferences.t3CodeShortLabel(metric.id) ?: metricLabelForMode(
+        metric.id,
+        metric.label,
+        fillMode,
+    ).replace(" Window", "")
         .replace(" (7 day)", "")
         .replace(" (session)", "")
         .take(14)

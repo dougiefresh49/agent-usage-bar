@@ -17,7 +17,7 @@ jobs:
   release:
     # Android tags use the same v* glob (v0.1.0-android); keep Sparkle releases macOS-only.
     if: ${{ !endsWith(github.ref_name, '-android') }}
-    runs-on: macos-14
+    runs-on: macos-26
     permissions:
       contents: write
       pages: write
