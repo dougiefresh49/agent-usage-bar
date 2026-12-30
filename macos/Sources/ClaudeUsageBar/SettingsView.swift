@@ -642,6 +642,7 @@ func launchAtLoginInstallDirectories(fileManager: FileManager = .default) -> [UR
 private struct CredentialSecureField: View {
     let title: String
     @Binding var text: String
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         // A grouped form shows a field's title as a label beside it, and only the other half takes
@@ -649,6 +650,7 @@ private struct CredentialSecureField: View {
         SecureField(title, text: $text, prompt: Text(title))
             .labelsHidden()
             .textFieldStyle(.plain)
+            .focused($isFocused)
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .background(
@@ -659,6 +661,9 @@ private struct CredentialSecureField: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.28), lineWidth: 1)
             )
+            // The field doesn't cover the padding inside the outline.
+            .contentShape(Rectangle())
+            .onTapGesture { isFocused = true }
     }
 }
 
