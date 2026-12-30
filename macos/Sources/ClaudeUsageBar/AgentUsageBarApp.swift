@@ -180,7 +180,7 @@ struct AgentUsageBarApp: App {
         switch menuBarProvider {
         case .claude: return service.isAuthenticated
         case .openAI: return connectedService.isOpenAIConfigured
-        case .grok, .antigravity: return true // Read from T3 Code; nothing to connect.
+        case .grok, .antigravity: return connectedService.hasSource(for: menuBarProvider)
         case .elevenLabs: return connectedService.isElevenLabsConfigured
         }
     }

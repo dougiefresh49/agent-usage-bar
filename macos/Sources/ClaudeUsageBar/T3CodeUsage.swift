@@ -80,14 +80,16 @@ enum T3CodeUsage: Equatable {
     static let defaultDirectory = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".t3/caches", isDirectory: true)
 
+    /// Nil when T3 Code has no file for the provider, which is every Mac without T3 Code.
+    /// The provider is then left out of the overview, the snapshot, the widgets and the phone.
     static func load(
         _ source: T3CodeProvider,
         from directory: URL = defaultDirectory
-    ) -> T3CodeUsage {
+    ) -> T3CodeUsage? {
         let name = source.provider.settingsName
         let url = directory.appendingPathComponent(source.fileName)
         guard FileManager.default.fileExists(atPath: url.path) else {
-            return .unknown("Unknown: \(name) usage comes from T3 Code, a separate app, and T3 Code hasn't saved any on your Mac.")
+            return nil
         }
         guard let data = try? Data(contentsOf: url),
               let file = try? JSONDecoder().decode(T3CodeCacheFile.self, from: data) else {

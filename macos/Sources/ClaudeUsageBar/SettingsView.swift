@@ -99,7 +99,9 @@ struct SettingsWindowContent: View {
         Form {
             Section("Appearance") {
                 Picker("Preferred Provider", selection: menuBarProviderBinding) {
-                    ForEach(UsageProvider.allCases) { provider in
+                    ForEach(UsageProvider.allCases.filter {
+                        connectedService.hasSource(for: $0) || $0 == selectedMenuBarProvider
+                    }) { provider in
                         Text(provider.settingsName)
                             .tag(provider.rawValue)
                     }
@@ -818,7 +820,7 @@ func t3CodeStatusText(_ usage: T3CodeUsage?, now: Date = Date()) -> String {
     case .unknown(let message):
         return "\(source) \(message)"
     case nil:
-        return source
+        return "\(source) T3 Code hasn't saved any yet, so this provider is hidden."
     }
 }
 

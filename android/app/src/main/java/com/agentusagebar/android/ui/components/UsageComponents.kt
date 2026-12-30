@@ -47,6 +47,7 @@ import com.agentusagebar.android.data.model.ProviderUsageState
 import com.agentusagebar.android.data.model.UsageMetric
 import com.agentusagebar.android.data.model.UsageMetricPreferences
 import com.agentusagebar.android.data.model.UsageProvider
+import com.agentusagebar.android.data.model.visibleProviders
 import com.agentusagebar.android.data.model.UsageTextSize
 import com.agentusagebar.android.ui.theme.usageColor
 import java.util.concurrent.TimeUnit
@@ -65,7 +66,7 @@ fun ProviderOverviewGrid(
     fillMode: UsageFillMode = UsageFillMode.DRAIN,
     nowMs: Long = System.currentTimeMillis(),
 ) {
-    val entries = UsageProvider.entries
+    val entries = visibleProviders(providers)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         entries.chunked(columns.coerceAtLeast(2)).forEach { rowProviders ->
             Row(

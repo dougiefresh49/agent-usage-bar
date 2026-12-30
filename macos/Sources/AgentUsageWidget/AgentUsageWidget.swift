@@ -166,6 +166,11 @@ private struct WidgetUsageSnapshot: Codable, Equatable {
         WidgetDetailStyle(preferenceValue: preferences?.detailStyle)
     }
 
+    /// The app leaves Grok Build and Antigravity out of the snapshot when T3 Code has saved nothing.
+    var visibleProviders: [WidgetProvider] {
+        WidgetProvider.allCases.filter { !$0.comesFromT3Code || providers[$0.rawValue] != nil }
+    }
+
     func data(for provider: WidgetProvider, at date: Date) -> WidgetSnapshotProvider? {
         guard let data = providers[provider.rawValue], provider.comesFromT3Code else {
             return providers[provider.rawValue]
@@ -982,7 +987,7 @@ private struct ProviderDetailGridView: View {
             ],
             spacing: 8
         ) {
-            ForEach(WidgetProvider.allCases) { provider in
+            ForEach(entry.snapshot.visibleProviders) { provider in
                 ProviderDetailCard(
                     provider: provider,
                     data: entry.data(for: provider),
@@ -1039,7 +1044,7 @@ private struct OverviewGridView: View {
             ],
             spacing: 7
         ) {
-            ForEach(WidgetProvider.allCases) { provider in
+            ForEach(entry.snapshot.visibleProviders) { provider in
                 OverviewCard(
                     provider: provider,
                     data: entry.data(for: provider),

@@ -117,7 +117,8 @@ supported.
 There is nothing to connect. If you use T3 Code on this Mac with either provider
 signed in, the app reads the usage T3 Code saves in `~/.t3/caches/`. Those numbers
 only change while T3 Code is running, so each card says how long ago T3 Code
-checked. Without a saved number the card reads "Unknown".
+checked. If T3 Code has saved nothing for a provider, its card is hidden. If the
+saved file has no usage in it, the card reads "Unknown".
 
 Click the icon anytime to see:
 
