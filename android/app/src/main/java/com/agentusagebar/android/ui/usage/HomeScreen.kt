@@ -49,6 +49,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.agentusagebar.android.data.model.UsageMetricPreferences
 import com.agentusagebar.android.data.model.UsageProvider
+import com.agentusagebar.android.data.model.visibleProviders
 import com.agentusagebar.android.ui.components.ProviderDetailSection
 import com.agentusagebar.android.ui.components.ProviderOverviewGrid
 import com.agentusagebar.android.ui.components.checkedAge
@@ -102,7 +103,9 @@ private fun HomeScreen(
 ) {
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val appSettings by viewModel.settings.collectAsStateWithLifecycle()
-    val selected by viewModel.selectedProvider.collectAsStateWithLifecycle()
+    val chosen by viewModel.selectedProvider.collectAsStateWithLifecycle()
+    // A provider the Mac stops sending has no card to select, so its details close too.
+    val selected = chosen.takeIf { it in visibleProviders(snapshot.providers) } ?: UsageProvider.CLAUDE
     val refreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val trustedDevices by viewModel.trustedDevices.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
