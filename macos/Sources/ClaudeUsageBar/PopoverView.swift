@@ -432,7 +432,7 @@ private struct ProviderOverview: View {
     }
 
     private var overviewColumnCount: Int {
-        if textSize == .large || summaries.count == 4 {
+        if textSize == .large || summaries.count == 2 || summaries.count == 4 {
             return 2
         }
         return textSize.overviewColumnCount
