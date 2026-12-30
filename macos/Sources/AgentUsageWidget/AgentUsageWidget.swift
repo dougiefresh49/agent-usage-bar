@@ -1118,15 +1118,16 @@ private struct OverviewGridView: View {
     let entry: UsageWidgetEntry
 
     var body: some View {
+        let providers = entry.snapshot.visibleProviders
+        // Two or four cards fill rows of two; three across would leave gaps.
         LazyVGrid(
-            columns: [
-                GridItem(.flexible(), spacing: 7, alignment: .top),
-                GridItem(.flexible(), spacing: 7, alignment: .top),
-                GridItem(.flexible(), spacing: 7, alignment: .top)
-            ],
+            columns: Array(
+                repeating: GridItem(.flexible(), spacing: 7, alignment: .top),
+                count: providers.count == 2 || providers.count == 4 ? 2 : 3
+            ),
             spacing: 7
         ) {
-            ForEach(entry.snapshot.visibleProviders) { provider in
+            ForEach(providers) { provider in
                 OverviewCard(
                     provider: provider,
                     data: entry.data(for: provider),

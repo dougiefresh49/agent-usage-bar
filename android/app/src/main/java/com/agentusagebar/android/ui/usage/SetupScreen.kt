@@ -77,7 +77,8 @@ fun SetupScreen(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            UsageProvider.entries.forEach { provider ->
+            // Setup runs before pairing, so whether the Mac has T3 Code's usage isn't known yet.
+            UsageProvider.entries.filterNot { it.readsFromT3Code }.forEach { provider ->
                 FilterChip(
                     selected = settings.widgetProvider == provider,
                     onClick = { onWidgetProviderChange(provider) },
