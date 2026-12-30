@@ -395,7 +395,8 @@ private fun OverviewCell(
         fallback = primary,
     )
     val isGrid = spec.layout == ResponsiveOverviewLayout.GRID
-    val hasUsageBar = !state.isUnknown && primary?.hasReset != true
+    // With no metrics, not connected or never refreshed, an empty bar would read as 0%.
+    val hasUsageBar = state.metrics.isNotEmpty() && primary?.hasReset != true
     Column(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,

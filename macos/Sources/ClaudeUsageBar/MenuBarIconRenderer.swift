@@ -47,7 +47,11 @@ private func renderBarsIcon(
     let labelWidth = showsAmount(metrics)
         ? max(labelWidth, metrics.prefix(2).map { textWidth($0.shortLabel) }.max() ?? 0)
         : labelWidth
-    let contentWidth = labelWidth + labelGap + barWidth + (showsAmount(metrics) ? 2 : 0)
+    let valueWidth = metrics.prefix(2).map { metric in
+        guard case .amount(let amount?) = metric.kind else { return barWidth }
+        return max(barWidth, textWidth(UsagePresentationMetric.menuBarAmount(amount), weight: .semibold))
+    }.max() ?? barWidth
+    let contentWidth = labelWidth + labelGap + valueWidth
     let iconWidth = logoSize + logoGap + contentWidth
     let image = NSImage(size: NSSize(width: iconWidth, height: iconHeight), flipped: true) { _ in
         drawProviderLogo(
@@ -101,7 +105,7 @@ private func renderBarsIcon(
             case .amount(let amount):
                 drawValue(
                     amount.map(UsagePresentationMetric.menuBarAmount) ?? "—",
-                    in: NSRect(x: barX, y: rowY - 2, width: barWidth + 2, height: barHeight + 4)
+                    in: NSRect(x: barX, y: rowY - 2, width: valueWidth, height: barHeight + 4)
                 )
             case .needs:
                 break // Dashed above.
@@ -245,8 +249,8 @@ private func showsAmount(_ metrics: [UsagePresentationMetric]) -> Bool {
     metrics.contains { if case .amount = $0.kind { return true } else { return false } }
 }
 
-private func textWidth(_ text: String) -> CGFloat {
-    let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .medium)
+private func textWidth(_ text: String, weight: NSFont.Weight = .medium) -> CGFloat {
+    let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: weight)
     return ceil((text as NSString).size(withAttributes: [.font: font]).width)
 }
 

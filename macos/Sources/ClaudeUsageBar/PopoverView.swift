@@ -1407,13 +1407,13 @@ private struct VeniceUsageView: View {
                 Divider()
 
                 switch usage.spend {
-                case .monthToDate(let amount):
-                    providerValueRow("Spent this month", value: ExtraUsage.formatUSD(amount))
+                case .monthToDate(let amount, _):
+                    providerValueRow(usage.spend.label, value: ExtraUsage.formatUSD(amount))
                 case .needsAdminKey:
-                    providerValueRow("Spent this month", value: VeniceSpend.needsAdminKeyText)
+                    providerValueRow(usage.spend.label, value: VeniceSpend.needsAdminKeyText)
                     providerDetailRow("Venice only shows spend to an Admin key, which has full access to your account. If you want this figure, save one in Settings.")
                 case .unavailable(let reason):
-                    providerValueRow("Spent this month", value: "—")
+                    providerValueRow(usage.spend.label, value: "—")
                     providerDetailRow(reason)
                 }
             }

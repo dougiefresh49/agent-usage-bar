@@ -459,7 +459,7 @@ extension UsageSnapshotStore {
     nonisolated static func veniceMetrics(for usage: VeniceUsage) -> [UsageSnapshotMetric] {
         let spendText: String?
         switch usage.spend {
-        case .monthToDate(let amount): spendText = ExtraUsage.formatUSD(amount)
+        case .monthToDate(let amount, _): spendText = ExtraUsage.formatUSD(amount)
         case .needsAdminKey: spendText = VeniceSpend.needsAdminKeyText
         case .unavailable: spendText = nil
         }
@@ -474,7 +474,7 @@ extension UsageSnapshotStore {
             ),
             UsageSnapshotMetric(
                 id: "spend",
-                label: "Spent this month",
+                label: usage.spend.label,
                 shortLabel: "Spent",
                 percentUsed: nil,
                 valueText: spendText,

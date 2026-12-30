@@ -804,13 +804,13 @@ enum UsagePresentationMetrics {
 
         let spend: UsageMetricKind
         switch usage?.spend {
-        case .monthToDate(let amount): spend = .amount(amount)
+        case .monthToDate(let amount, _): spend = .amount(amount)
         case .needsAdminKey: spend = .needs("Admin key")
         case .unavailable, nil: spend = .amount(nil)
         }
         return [
             metric(veniceBalanceID, "Balance", "Left", .amount(usage?.balance)),
-            metric(veniceSpendID, "Spent this month", "Spent", spend)
+            metric(veniceSpendID, usage?.spend.label ?? "Spent this month", "Spent", spend)
         ]
     }
 

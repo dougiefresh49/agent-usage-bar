@@ -25,10 +25,12 @@ final class UsagePresentationTests: XCTestCase {
     }
 
     func testVeniceShowsDollarsAndNeverAPercent() {
-        let usage = VeniceUsage(planCredits: 225, usd: 0.08, diem: 0, spend: .monthToDate(2.88))
+        let usage = VeniceUsage(planCredits: 225, usd: 0.08, diem: 0, spend: .monthToDate(2.88, month: "December"))
         let metrics = UsagePresentationMetrics.veniceMetrics(usage)
 
         XCTAssertEqual(metrics.map(\.valueText), ["$225.08", "$2.88"])
+        XCTAssertEqual(metrics[1].label, "Spent in December")
+        XCTAssertEqual(UsageSnapshotStore.veniceMetrics(for: usage)[1].label, "Spent in December")
         for mode in UsageFillMode.allCases {
             XCTAssertEqual(metrics.map { $0.compactValueText(mode: mode) }, ["$225.08", "$2.88"])
         }

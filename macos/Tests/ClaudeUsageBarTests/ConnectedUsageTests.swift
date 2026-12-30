@@ -1460,9 +1460,10 @@ final class ConnectedUsageServiceTests: XCTestCase {
 
         let usage = try XCTUnwrap(service.veniceUsage)
         XCTAssertEqual(usage.balance, 225.08, accuracy: 0.0001)
-        guard case .monthToDate(let spent) = usage.spend else { return XCTFail("\(usage.spend)") }
+        guard case .monthToDate(let spent, _) = usage.spend else { return XCTFail("\(usage.spend)") }
         XCTAssertEqual(spent, 2.88, accuracy: 0.0001)
         XCTAssertNil(service.veniceError)
+        XCTAssertEqual(requests.map(\.cachePolicy), [.reloadIgnoringLocalCacheData, .reloadIgnoringLocalCacheData])
         XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "Authorization") }, ["Bearer venice-key", "Bearer venice-key"])
         // Venice ignores a lone date without an error, so both have to be there.
         let query = try XCTUnwrap(URLComponents(url: requests[1].url!, resolvingAgainstBaseURL: false)?.queryItems)
@@ -1488,7 +1489,9 @@ final class ConnectedUsageServiceTests: XCTestCase {
     }
 
     func testVeniceSpendFailuresAreNotAnAdminKeyProblem() async throws {
-        for (status, body) in [(500, ""), (400, ""), (429, ""), (200, #"{"unexpected":true}"#)] {
+        for (status, body) in [(500, ""), (400, ""), (429, ""), (200, #"{"unexpected":true}"#),
+                               (200, #"{"lookback":"7d","byDate":[]}"#),
+                               (200, #"{"byDate":[{"date":"12/29/2026","USD":5}]}"#)] {
             stubVenice(spend: (status, body))
             let service = try makeVeniceService()
 
@@ -1510,6 +1513,11 @@ final class ConnectedUsageServiceTests: XCTestCase {
         XCTAssertNil(rejected.veniceUsage)
         XCTAssertEqual(rejected.veniceError, "Venice rejected the API key. Update it in Settings.")
 
+        stubVenice(balance: (403, ""), spend: (403, ""))
+        let restricted = try makeVeniceService()
+        await restricted.fetchVeniceUsage()
+        XCTAssertEqual(restricted.veniceError?.contains("IP addresses"), true)
+
         for body in [#"{"data":{"balances":{"DIEM":3}}}"#, #"{"data":{}}"#] {
             stubVenice(balance: (200, body), spend: (401, ""))
             let odd = try makeVeniceService()
@@ -1520,17 +1528,37 @@ final class ConnectedUsageServiceTests: XCTestCase {
     }
 
     func testVeniceDropsAnAnswerForAKeyThatWasClearedMeanwhile() async throws {
-        let service = try makeVeniceService()
-        stubVenice(spend: (401, ""), onRequest: { request in
-            guard request.url?.path == "/venice/billing/usage-analytics" else { return }
-            DispatchQueue.main.sync { MainActor.assumeIsolated { service.clearVeniceAPIKey() } }
-        })
+        for (path, sent) in [("/venice/api_keys/rate_limits", 1), ("/venice/billing/usage-analytics", 2)] {
+            let service = try makeVeniceService()
+            var count = 0
+            stubVenice(spend: (429, ""), onRequest: { request in
+                count += 1
+                guard request.url?.path == path else { return }
+                DispatchQueue.main.sync { MainActor.assumeIsolated { service.clearVeniceAPIKey() } }
+            })
 
-        await service.fetchVeniceUsage()
+            await service.fetchVeniceUsage()
 
-        XCTAssertNil(service.veniceUsage)
-        XCTAssertNil(service.veniceLastUpdated)
-        XCTAssertFalse(service.isVeniceConfigured)
+            XCTAssertEqual(count, sent, "A cleared key must not be sent again")
+            XCTAssertNil(service.veniceUsage)
+            XCTAssertNil(service.veniceLastUpdated)
+            XCTAssertNil(service.veniceBackoffUntil)
+            XCTAssertFalse(service.isVeniceConfigured)
+        }
+    }
+
+    func testVeniceSnapshotGoesWhenThereIsNoKeyAtLaunch() async throws {
+        let store = UsageSnapshotStore(
+            directory: FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        )
+        store.update(provider: "venice", metrics: [])
+        let service = try makeVeniceService(key: nil)
+        service.snapshotStore = store
+
+        await service.fetchAll()
+
+        XCTAssertNil(store.currentSnapshot().providers["venice"])
     }
 
     func testVeniceKeyFallsBackToTheEnvironment() throws {
@@ -1545,6 +1573,7 @@ final class ConnectedUsageServiceTests: XCTestCase {
         let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-31T23:30:00Z"))
         let month = VeniceMonth(containing: date)
         XCTAssertEqual(month.prefix, "2026-12")
+        XCTAssertEqual(month.name, "December")
         XCTAssertEqual(month.queryItems.map(\.value), ["2026-12-01", "2027-01-01"])
 
         let spend = try JSONDecoder().decode(VeniceAnalyticsResponse.self, from: Data(

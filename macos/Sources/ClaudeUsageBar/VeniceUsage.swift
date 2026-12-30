@@ -14,12 +14,19 @@ struct VeniceUsage: Equatable {
 }
 
 enum VeniceSpend: Equatable {
-    case monthToDate(Double)
+    /// `month` is a name such as "December".
+    case monthToDate(Double, month: String)
     /// Venice only gives spend to Admin keys; an ordinary key still reads its balance.
     case needsAdminKey
     case unavailable(String)
 
     static let needsAdminKeyText = "Needs Admin key"
+
+    /// An amount names its month, so one left on a widget past the 1st is still true.
+    var label: String {
+        guard case .monthToDate(_, let month) = self else { return "Spent this month" }
+        return "Spent in \(month)"
+    }
 }
 
 /// `GET /api_keys/rate_limits`
@@ -67,10 +74,18 @@ struct VeniceAnalyticsResponse: Decodable {
         }
     }
 
+    /// The range Venice used: "startDate:endDate", or "7d" when it ignored the dates.
+    let lookback: String?
     let byDate: [Day]
 
-    func total(in month: VeniceMonth) -> Double {
-        byDate.filter { $0.date.hasPrefix(month.prefix) }.reduce(0) { $0 + $1.usd }
+    /// Nil when the answer isn't for the month asked, which would otherwise add up to a wrong
+    /// amount. No days at all is a real $0.
+    func total(in month: VeniceMonth) -> Double? {
+        if let lookback, lookback.range(of: #"^\d+d$"#, options: .regularExpression) != nil { return nil }
+        guard byDate.allSatisfy({
+            $0.date.range(of: #"^\d{4}-\d{2}-\d{2}(T|$)"#, options: .regularExpression) != nil
+        }) else { return nil }
+        return byDate.filter { $0.date.hasPrefix(month.prefix) }.reduce(0) { $0 + $1.usd }
     }
 }
 
@@ -78,16 +93,20 @@ struct VeniceAnalyticsResponse: Decodable {
 struct VeniceMonth: Equatable {
     /// "2026-12"
     let prefix: String
+    /// "December"
+    let name: String
     let queryItems: [URLQueryItem]
 
     init(containing now: Date) {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        calendar.locale = Locale(identifier: "en_US_POSIX")
         func day(_ date: Date) -> String {
             let parts = calendar.dateComponents([.year, .month, .day], from: date)
             return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
         }
         prefix = String(day(now).prefix(7))
+        name = calendar.monthSymbols[calendar.component(.month, from: now) - 1]
         // Venice doesn't say whether `endDate` is included. Asking through tomorrow and keeping
         // only this month's days can't lose today's spend; Venice ignores a lone `startDate`.
         queryItems = [

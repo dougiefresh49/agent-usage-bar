@@ -190,8 +190,10 @@ private struct WidgetUsageSnapshot: Codable, Equatable {
     }
 
     func data(for provider: WidgetProvider, at date: Date) -> WidgetSnapshotProvider? {
-        guard let data = providers[provider.rawValue], provider.comesFromT3Code else {
-            return providers[provider.rawValue]
+        guard let data = providers[provider.rawValue] else { return nil }
+        guard provider.comesFromT3Code else {
+            // A provider whose first refresh failed has no metrics; there is nothing to draw.
+            return data.metrics.isEmpty ? nil : data
         }
         return WidgetSnapshotProvider(
             updatedAt: data.updatedAt,
@@ -335,7 +337,7 @@ private struct WidgetUsageSnapshot: Codable, Equatable {
                     updatedAt: now,
                     metrics: [
                         .amount(id: "balance", label: "Balance", shortLabel: "Left", text: "$42.50"),
-                        .amount(id: "spend", label: "Spent this month", shortLabel: "Spent", text: "$7.85")
+                        .amount(id: "spend", label: "Spent in December", shortLabel: "Spent", text: "$7.85")
                     ]
                 )
             ],

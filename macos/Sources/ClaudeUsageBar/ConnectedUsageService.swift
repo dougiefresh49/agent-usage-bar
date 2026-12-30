@@ -715,21 +715,25 @@ final class ConnectedUsageService: ObservableObject {
         }
     }
 
-    private func performFetchVeniceUsage(now: Date = Date()) async {
-        guard let apiKey = veniceAPIKey else { return }
+    private func performFetchVeniceUsage() async {
+        guard let apiKey = veniceAPIKey else {
+            // A key from the environment can be gone at the next launch; its balance goes too.
+            snapshotStore?.remove(provider: "venice")
+            return
+        }
 
         do {
             let data = try await responseData(
                 for: veniceRequest("api_keys/rate_limits", apiKey: apiKey),
-                serviceName: "Venice",
-                unauthorizedMessage: "Venice rejected the API key. Update it in Settings."
+                serviceName: "Venice"
             )
             let balance = try JSONDecoder().decode(VeniceRateLimitsResponse.self, from: data)
-            let spend = await fetchVeniceSpend(apiKey: apiKey, now: now)
+            // Don't send a key that was changed or cleared during the first request.
+            guard veniceAPIKey == apiKey else { return }
+            let spend = await fetchVeniceSpend(apiKey: apiKey)
             guard let usage = balance.usage(spend: spend) else {
                 throw ConnectedUsageError.invalidResponse("Venice")
             }
-            // The key was changed or cleared while this was running.
             guard veniceAPIKey == apiKey else { return }
             veniceUsage = usage
             veniceError = nil
@@ -740,29 +744,38 @@ final class ConnectedUsageService: ObservableObject {
             if case .rateLimited(_, let retryAfter)? = error as? ConnectedUsageError {
                 applyBackoff(provider: .venice, retryAfter: retryAfter)
             }
-            veniceError = error is DecodingError
-                ? ConnectedUsageError.invalidResponse("Venice").localizedDescription
-                : error.localizedDescription
+            switch error {
+            case ConnectedUsageError.http(_, 401):
+                veniceError = "Venice rejected the API key. Update it in Settings."
+            case ConnectedUsageError.http(_, 403):
+                veniceError = "Venice only accepts this API key from certain IP addresses, and this Mac isn't on one."
+            case is DecodingError:
+                veniceError = ConnectedUsageError.invalidResponse("Venice").localizedDescription
+            default:
+                veniceError = error.localizedDescription
+            }
             snapshotStore?.update(provider: "venice", error: veniceError)
         }
     }
 
     /// Never throws: the balance is worth showing whatever happens to the spend.
-    private func fetchVeniceSpend(apiKey: String, now: Date) async -> VeniceSpend {
-        let month = VeniceMonth(containing: now)
+    private func fetchVeniceSpend(apiKey: String) async -> VeniceSpend {
+        let month = VeniceMonth(containing: Date())
         do {
             let data = try await responseData(
                 for: veniceRequest("billing/usage-analytics", query: month.queryItems, apiKey: apiKey),
                 serviceName: "Venice"
             )
             clearBackoff(provider: .venice)
-            return .monthToDate(try JSONDecoder().decode(VeniceAnalyticsResponse.self, from: data).total(in: month))
+            guard let total = try JSONDecoder().decode(VeniceAnalyticsResponse.self, from: data)
+                .total(in: month) else { throw ConnectedUsageError.invalidResponse("Venice") }
+            return .monthToDate(total, month: month.name)
         } catch ConnectedUsageError.http(_, 401) {
             // The same key just read the balance, so it is valid and only lacks Admin access.
             clearBackoff(provider: .venice)
             return .needsAdminKey
         } catch ConnectedUsageError.rateLimited(_, let retryAfter) {
-            applyBackoff(provider: .venice, retryAfter: retryAfter)
+            if veniceAPIKey == apiKey { applyBackoff(provider: .venice, retryAfter: retryAfter) }
             return .unavailable("Venice is limiting spend requests. The app will try again.")
         } catch {
             clearBackoff(provider: .venice)
@@ -777,7 +790,12 @@ final class ConnectedUsageService: ObservableObject {
     ) -> URLRequest {
         var url = veniceBaseURL.appendingPathComponent(path)
         if !query.isEmpty { url.append(queryItems: query) }
-        var request = URLRequest(url: url, timeoutInterval: PollingBackoff.usageRequestTimeout)
+        // The cache goes by URL, so it could answer a new key with the last account's balance.
+        var request = URLRequest(
+            url: url,
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: PollingBackoff.usageRequestTimeout
+        )
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         return request
