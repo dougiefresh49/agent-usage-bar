@@ -53,6 +53,7 @@ import com.agentusagebar.android.data.model.ProviderUsageState
 import com.agentusagebar.android.data.model.UsageMetric
 import com.agentusagebar.android.data.model.UsageMetricPreferences
 import com.agentusagebar.android.data.model.UsageProvider
+import com.agentusagebar.android.data.model.visibleProviders
 import com.agentusagebar.android.ui.components.checkedAge
 import com.agentusagebar.android.ui.components.compactRemainingTime
 import com.agentusagebar.android.ui.components.countdownProgress
@@ -305,7 +306,7 @@ private fun OverviewWidgetContent(
     openSettingsAction: Action,
 ) {
     val nowMs = System.currentTimeMillis()
-    val states = UsageProvider.entries.map {
+    val states = visibleProviders(providers).map {
         (providers[it] ?: ProviderUsageState(it, false)).asOf(nowMs)
     }
     val spec = responsiveOverviewSpec(

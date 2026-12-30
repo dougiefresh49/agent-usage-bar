@@ -100,7 +100,9 @@ struct SettingsWindowContent: View {
         Form {
             Section("Appearance") {
                 Picker("Preferred Provider", selection: menuBarProviderBinding) {
-                    ForEach(UsageProvider.allCases) { provider in
+                    ForEach(UsageProvider.allCases.filter {
+                        connectedService.hasSource(for: $0) || $0 == selectedMenuBarProvider
+                    }) { provider in
                         Text(provider.settingsName)
                             .tag(provider.rawValue)
                     }
@@ -642,7 +644,10 @@ private struct CredentialSecureField: View {
     @Binding var text: String
 
     var body: some View {
-        SecureField(title, text: $text)
+        // A grouped form shows a field's title as a label beside it, and only the other half takes
+        // clicks. As a prompt, the title sits inside the field and the whole box works.
+        SecureField(title, text: $text, prompt: Text(title))
+            .labelsHidden()
             .textFieldStyle(.plain)
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
@@ -860,7 +865,7 @@ func t3CodeStatusText(_ usage: T3CodeUsage?, now: Date = Date()) -> String {
     case .unknown(let message):
         return "\(source) \(message)"
     case nil:
-        return source
+        return "\(source) T3 Code hasn't saved any yet, so this provider is hidden."
     }
 }
 

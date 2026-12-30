@@ -86,11 +86,27 @@ final class T3CodeUsageTests: XCTestCase {
         XCTAssertFalse(windows[2].hasReset(now: .distantFuture))
     }
 
-    func testEveryUsageFreeFileIsUnknownAndNamesT3Code() throws {
-        let missing = T3CodeUsage.load(.antigravity, from: directory)
-        guard case .unknown(let missingMessage) = missing else { return XCTFail("expected unknown") }
-        XCTAssertTrue(missingMessage.contains("T3 Code"))
+    func testAProviderT3CodeHasNoFileForIsHidden() throws {
+        let store = UsageSnapshotStore(
+            directory: directory.appendingPathComponent("snapshot", isDirectory: true),
+            defaults: defaults
+        )
+        let service = ConnectedUsageService(environment: [:], codexAuthLoader: { nil }, t3CodeDirectory: directory)
+        service.snapshotStore = store
+        try write(Self.grokJSON, for: .grok)
+        service.refreshT3CodeUsage()
+        XCTAssertTrue(service.hasSource(for: .grok))
+        XCTAssertFalse(service.hasSource(for: .antigravity))
+        XCTAssertTrue(service.hasSource(for: .claude))
+        XCTAssertEqual(Array(store.currentSnapshot().providers.keys), ["grok"])
 
+        try FileManager.default.removeItem(at: directory.appendingPathComponent(T3CodeProvider.grok.fileName))
+        service.refreshT3CodeUsage()
+        XCTAssertFalse(service.hasSource(for: .grok))
+        XCTAssertTrue(store.currentSnapshot().providers.isEmpty)
+    }
+
+    func testEveryUsageFreeFileIsUnknownAndNamesT3Code() throws {
         let checked = #""checkedAt": "2026-12-29T22:49:39.635Z""#
         let files = [
             "unreadable": "{not json",
@@ -136,6 +152,7 @@ final class T3CodeUsageTests: XCTestCase {
 
     func testSnapshotCarriesTheCheckTimeAndNothingFromAuth() async throws {
         try write(Self.grokJSON, for: .grok)
+        try write(#"{"auth": {"email": "ACCOUNT-MARKER"}}"#, for: .antigravity)
         let snapshotDirectory = directory.appendingPathComponent("snapshot", isDirectory: true)
         let store = UsageSnapshotStore(directory: snapshotDirectory, defaults: defaults)
         let service = ConnectedUsageService(

@@ -276,6 +276,12 @@ final class ConnectedUsageService: ObservableObject {
         updateConfiguredState()
     }
 
+    /// False for Grok Build and Antigravity on a Mac where T3 Code has saved nothing for them.
+    func hasSource(for provider: UsageProvider) -> Bool {
+        guard let source = T3CodeProvider.allCases.first(where: { $0.provider == provider }) else { return true }
+        return t3CodeUsage[source] != nil
+    }
+
     /// Reads T3 Code's saved usage for Grok Build and Antigravity. Local files only, so it
     /// runs on every poll and popover open without debounce or backoff.
     func refreshT3CodeUsage(now: Date = Date()) {
@@ -292,6 +298,8 @@ final class ConnectedUsageService: ObservableObject {
                 notificationService?.checkT3Code(source, windows: windows, now: now)
             case .unknown(let message):
                 snapshotStore?.updateFromT3Code(source, unknown: message)
+            case nil:
+                snapshotStore?.remove(provider: source.rawValue)
             }
         }
         scheduleT3CodeResetRefresh(now: now)

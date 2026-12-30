@@ -56,6 +56,7 @@ import com.agentusagebar.android.data.model.DetailVisualizationStyle
 import com.agentusagebar.android.data.model.UsageFillMode
 import com.agentusagebar.android.data.model.UsageMetricPreferences
 import com.agentusagebar.android.data.model.UsageProvider
+import com.agentusagebar.android.data.model.visibleProviders
 import com.agentusagebar.android.data.model.UsageTextSize
 import com.agentusagebar.android.data.sync.TrustedDesktopDevice
 import com.agentusagebar.android.ui.usage.DeviceActionPhase
@@ -300,7 +301,9 @@ fun SettingsScreen(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            UsageProvider.entries.forEach { provider ->
+                            UsageProvider.entries.filter {
+                                it in visibleProviders(snapshot.providers) || it == settings.widgetProvider
+                            }.forEach { provider ->
                                 FilterChip(
                                     selected = settings.widgetProvider == provider,
                                     onClick = { viewModel.setWidgetProvider(provider) },

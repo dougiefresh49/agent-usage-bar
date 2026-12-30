@@ -160,6 +160,11 @@ struct PopoverView: View {
                 selectedProvider = .claude
             }
         }
+        .onChange(of: connectedService.t3CodeUsage) {
+            if !connectedService.hasSource(for: selectedProvider) {
+                selectedProvider = .claude
+            }
+        }
         .confirmationDialog(
             "Use a reset credit?",
             isPresented: $isConfirmingReset,
@@ -411,13 +416,14 @@ private struct ProviderOverview: View {
                 error: connectedService.openAIError
             )
         ]
-        values += T3CodeProvider.allCases.map { source in
-            ProviderSummary(
+        values += T3CodeProvider.allCases.compactMap { source in
+            guard let usage = connectedService.t3CodeUsage[source] else { return nil }
+            return ProviderSummary(
                 provider: source.provider,
                 isConfigured: true,
                 metrics: summaryMetrics(for: source.provider),
                 error: nil,
-                t3CodeUsage: connectedService.t3CodeUsage[source]
+                t3CodeUsage: usage
             )
         }
         if connectedService.isElevenLabsConfigured {
@@ -444,7 +450,7 @@ private struct ProviderOverview: View {
     }
 
     private var overviewColumnCount: Int {
-        if textSize == .large || summaries.count == 4 {
+        if textSize == .large || summaries.count == 2 || summaries.count == 4 {
             return 2
         }
         return textSize.overviewColumnCount

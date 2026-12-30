@@ -371,6 +371,13 @@ data class UsageMetric(
         UsagePace.evaluate(percentUsed, resetsAtEpochMs, resetIntervalMs, nowMs)
 }
 
+/**
+ * The providers to list. The Mac leaves Grok Build and Antigravity out of its snapshot when T3 Code
+ * has saved nothing for them, and then they are hidden here too.
+ */
+fun visibleProviders(states: Map<UsageProvider, ProviderUsageState>): List<UsageProvider> =
+    UsageProvider.entries.filter { !it.readsFromT3Code || states[it]?.isConfigured == true }
+
 data class ProviderUsageState(
     val provider: UsageProvider,
     val isConfigured: Boolean,

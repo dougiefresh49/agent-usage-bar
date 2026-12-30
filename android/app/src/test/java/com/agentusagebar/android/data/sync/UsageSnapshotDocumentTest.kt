@@ -5,6 +5,7 @@ import com.agentusagebar.android.data.model.UsageFillMode
 import com.agentusagebar.android.data.model.UsageMetric
 import com.agentusagebar.android.data.model.UsageMetricPreferences
 import com.agentusagebar.android.data.model.UsageProvider
+import com.agentusagebar.android.data.model.visibleProviders
 import com.agentusagebar.android.ui.components.checkedAge
 import com.agentusagebar.android.ui.components.compactWindowLabel
 import org.junit.Assert.assertEquals
@@ -150,15 +151,20 @@ class UsageSnapshotDocumentTest {
             """
             {"version":3,"generatedAt":"2026-12-29T22:55:00Z","providers":{
               "grok":{"updatedAt":"2026-12-29T22:55:00Z","metrics":[],
-                "error":"Unknown: Grok Build usage comes from T3 Code, a separate app, and T3 Code hasn't saved any on your Mac."}}}
+                "error":"Unknown: T3 Code reports no usage for Grok Build."}}}
             """,
         )
         val grok = snapshot.providers.getValue(UsageProvider.GROK)
 
         assertTrue(grok.isUnknown)
-        assertEquals("Unknown: Grok Build usage comes from T3 Code, a separate app, and T3 Code hasn't saved any on your Mac.", grok.error)
+        assertEquals("Unknown: T3 Code reports no usage for Grok Build.", grok.error)
         assertNull(checkedAge(grok))
         assertFalse(snapshot.providers.getValue(UsageProvider.ANTIGRAVITY).isUnknown)
+        // The Mac sent Grok Build but left Antigravity out, so only Antigravity is hidden.
+        assertEquals(
+            UsageProvider.entries - UsageProvider.ANTIGRAVITY,
+            visibleProviders(snapshot.providers),
+        )
     }
 
     @Test
